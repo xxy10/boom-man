@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>BLASTBOUND · 爆裂远征</title>
+<style>
+  :root {
+    --cyan: #5ee7ff;
+    --gold: #ffcf6b;
+    --red: #ff5a6e;
+    --violet: #b28bff;
+    --green: #72f0a8;
+    --panel: rgba(9, 13, 21, 0.82);
+    --panel-2: rgba(13, 19, 30, 0.92);
+    --line: rgba(120, 200, 255, 0.16);
+    --text: #e9f2ff;
+    --muted: #8fa3bd;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #05070b; }
+  body {
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    cursor: default;
+  }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  canvas { outline: none; }
+
+  /* ---------- generic helpers ---------- */
+  .hidden { display: none !important; }
+  .mono { font-variant-numeric: tabular-nums; }
+  .grain-overlay {
+    position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: .035;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+    mix-blend-mode: overlay;
+  }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; z-index: 10; pointer-events: none; }
+  .panel {
+    background: linear-gradient(160deg, rgba(16, 24, 38, .88), rgba(6, 10, 17, .82));
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .05);
+  }
+  .hud-top {
+    position: absolute; top: 18px; left: 20px; display: flex; gap: 10px; align-items: stretch;
+  }
+  .floor-badge { padding: 9px 16px 9px 14px; display: flex; flex-direction: column; gap: 1px; min-width: 158px; }
+  .floor-badge .fl {
+    font-size: 11px; letter-spacing: .22em; color: var(--cyan); font-weight: 700; text-transform: uppercase;
+  }
+  .floor-badge .name { font-size: 18px; font-weight: 800; letter-spacing: .04em; }
+  .floor-badge .tim { font-size: 11px; color: var(--muted); letter-spacing: .12em; margin-top: 2px; }
+  .hud-tr { position: absolute; top: 18px; right: 20px; display: flex; gap: 10px; align-items: flex-start; }
+  .gold-chip {
+    padding: 10px 14px; font-size: 15px; font-weight: 800; color: var(--gold);
+    display: flex; gap: 7px; align-items: center; letter-spacing: .06em;
+  }
+  .gold-chip .coin { width: 13px; height: 13px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #fff3c9, #ffc94f 45%, #a56a10);
+    box-shadow: 0 0 10px rgba(255, 200, 80, .7); }
+  .enemy-chip {
+    padding: 7px 13px; font-size: 11px; color: var(--muted); letter-spacing: .14em;
+    display: flex; align-items: center; gap: 7px; font-weight: 700;
+  }
+  .enemy-chip b { color: var(--red); font-size: 14px; }
+  .mod-chip {
+    padding: 7px 13px; font-size: 11px; color: var(--gold); letter-spacing: .1em;
+    display: flex; align-items: center; gap: 8px; font-weight: 700;
+    border-color: rgba(255, 207, 107, .28);
+    background: linear-gradient(160deg, rgba(46, 34, 14, .85), rgba(12, 9, 4, .8));
+  }
+  .mod-chip .mod-k { font-size: 9px; letter-spacing: .24em; color: #9b7c43; }
+  .icon-btn {
+    pointer-events: auto; width: 38px; height: 38px; border-radius: 10px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; font-size: 15px; color: var(--muted);
+    background: var(--panel); border: 1px solid var(--line); transition: .18s;
+  }
+  .icon-btn:hover { color: var(--text); border-color: rgba(94, 231, 255, .5); transform: translateY(-1px); }
+
+  .hud-right-mid { position: absolute; top: 122px; right: 20px; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+
+  /* minimap */
+  #minimap-wrap {
+    position: absolute; right: 20px; bottom: 20px; padding: 9px; border-radius: 14px;
+    pointer-events: none;
+  }
+  #minimap { display: block; border-radius: 6px; opacity: .94; }
+  #minimap-wrap .mm-label {
+    display: flex; justify-content: space-between; font-size: 9px; letter-spacing: .22em;
+    color: var(--muted); padding: 6px 2px 0; font-weight: 700;
+  }
+
+  /* status bottom-left */
+  .hud-bl { position: absolute; left: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 9px; }
+  .vit-panel { padding: 12px 16px; display: flex; flex-direction: column; gap: 9px; min-width: 246px; }
+  .hearts { display: flex; gap: 5px; font-size: 23px; line-height: 1; flex-wrap: wrap; filter: drop-shadow(0 2px 6px rgba(255, 60, 90, .35)); }
+  .heart { color: var(--red); transition: .2s; text-shadow: 0 0 12px rgba(255, 90, 110, .6); }
+  .heart.empty { color: rgba(255, 255, 255, .12); text-shadow: none; }
+  .heart.pulse { animation: heartPulse .9s ease-in-out infinite; }
+  @keyframes heartPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.14); } }
+  .shield-row { display: flex; gap: 5px; align-items: center; font-size: 11px; color: var(--cyan); letter-spacing: .1em; }
+  .shield-orb { width: 13px; height: 13px; border-radius: 50%; border: 1px solid rgba(94,231,255,.8);
+    background: radial-gradient(circle at 35% 30%, #d9fbff, rgba(94,231,255,.25)); box-shadow: 0 0 10px rgba(94,231,255,.5); }
+  .shield-orb.off { opacity: .18; box-shadow: none; background: transparent; }
+  .stats-row { display: flex; gap: 14px; }
+  .stat { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; color: #d7e7ff; }
+  .stat .ic { font-size: 15px; filter: drop-shadow(0 0 6px rgba(255,255,255,.2)); }
+  .stat .lb { font-size: 9px; color: var(--muted); letter-spacing: .12em; font-weight: 700; }
+  .stat .val { min-width: 12px; }
+
+  .controls-hint {
+    position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%);
+    display: flex; gap: 16px; padding: 8px 16px; font-size: 10px; color: #7290ad;
+    letter-spacing: .08em; align-items: center; pointer-events: none; white-space: nowrap;
+  }
+  .key { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px;
+    padding: 0 4px; border-radius: 4px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14);
+    font-size: 9px; font-weight: 700; color: #cfe2ff; margin-right: 3px; }
+
+  /* boss bar */
+  #bossbar { position: absolute; top: 84px; left: 50%; transform: translateX(-50%); width: min(560px, 60vw); }
+  .boss-name { display: flex; justify-content: space-between; font-size: 10px; font-weight: 800;
+    letter-spacing: .3em; color: #ffb3bd; margin-bottom: 5px; text-shadow: 0 0 12px rgba(255,60,90,.6); }
+  .boss-track { height: 11px; border-radius: 6px; background: rgba(0,0,0,.55);
+    border: 1px solid rgba(255,120,140,.35); overflow: hidden; position: relative; }
+  .boss-fill { height: 100%; width: 100%; border-radius: 5px;
+    background: linear-gradient(90deg, #8a1430, #ff4f6a 55%, #ff9c69);
+    box-shadow: 0 0 18px rgba(255, 70, 100, .6); transition: width .18s ease-out; }
+
+  /* toast */
+  #toasts { position: absolute; bottom: 96px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column-reverse; align-items: center; gap: 6px; width: 100%; }
+  .toast {
+    padding: 8px 18px; border-radius: 100px; font-size: 12.5px; font-weight: 700; letter-spacing: .06em;
+    background: rgba(8, 14, 24, .88); border: 1px solid var(--line); color: #d5e7ff;
+    box-shadow: 0 8px 26px rgba(0,0,0,.5); animation: toastIn .3s cubic-bezier(.2,.9,.3,1.3);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .toast.gold { border-color: rgba(255,207,107,.45); color: var(--gold); }
+  .toast.cyan { border-color: rgba(94,231,255,.45); color: var(--cyan); }
+  .toast.red { border-color: rgba(255,90,110,.45); color: #ff97a4; }
+  .toast.out { animation: toastOut .35s forwards; }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(14px) scale(.94); } to { opacity: 1; transform: none; } }
+  @keyframes toastOut { to { opacity: 0; transform: translateY(-10px) scale(.96); } }
+
+  /* damage + flash */
+  #damage-vignette {
+    position: fixed; inset: 0; z-index: 8; pointer-events: none; opacity: 0; transition: opacity .5s;
+    box-shadow: inset 0 0 140px 30px rgba(255, 30, 60, .55);
+  }
+  #damage-vignette.show { opacity: 1; transition: opacity .05s; }
+  #white-flash { position: fixed; inset: 0; z-index: 9; pointer-events: none; background: #fff; opacity: 0; }
+  #lowhp {
+    position: fixed; inset: 0; z-index: 7; pointer-events: none; opacity: 0; transition: opacity .6s;
+    box-shadow: inset 0 0 90px 8px rgba(255, 20, 50, .38);
+    animation: lowhpPulse 1.6s ease-in-out infinite;
+  }
+  #lowhp.on { opacity: 1; }
+  @keyframes lowhpPulse { 0%,100% { filter: opacity(.55); } 50% { filter: opacity(1); } }
+
+  /* ---------- screens ---------- */
+  .screen {
+    position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at 50% 45%, rgba(10, 18, 30, .55), rgba(2, 4, 8, .9) 72%);
+    backdrop-filter: blur(3px);
+  }
+  .screen.dark { background: radial-gradient(ellipse at 50% 45%, rgba(10, 18, 30, .85), rgba(2, 4, 8, .97) 72%); }
+
+  #title-screen { flex-direction: column; overflow: hidden; }
+  .title-kicker {
+    font-size: 11px; letter-spacing: .6em; color: var(--cyan); margin-bottom: 14px; font-weight: 700;
+    text-shadow: 0 0 20px rgba(94,231,255,.6); animation: fadeUp .9s .1s both;
+  }
+  .logo {
+    font-size: clamp(52px, 11vw, 132px); font-weight: 900; letter-spacing: .02em; line-height: .9;
+    background: linear-gradient(180deg, #ffffff 8%, #b9ecff 42%, #4fc4ec 60%, #1f6f97 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 6px 24px rgba(60, 190, 255, .35)); animation: fadeUp .9s .18s both;
+    text-align: center;
+  }
+  .logo em { font-style: normal;
+    background: linear-gradient(180deg, #fff6d8 10%, #ffcf6b 55%, #c47a18 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .subtitle {
+    margin-top: 16px; font-size: clamp(14px, 2.1vw, 22px); letter-spacing: .55em; color: #cfe6ff;
+    font-weight: 600; text-indent: .55em; animation: fadeUp .9s .28s both; text-align: center;
+  }
+  .tagline { margin-top: 12px; font-size: 12px; color: var(--muted); letter-spacing: .22em; animation: fadeUp .9s .36s both; text-align:center; }
+  .title-actions { margin-top: 40px; display: flex; gap: 14px; animation: fadeUp .9s .46s both; }
+
+  .btn {
+    pointer-events: auto; cursor: pointer; border: none; font-family: inherit;
+    padding: 15px 42px; border-radius: 10px; font-size: 15px; font-weight: 800; letter-spacing: .2em;
+    color: #041018; background: linear-gradient(180deg, #9df3ff, #45c9ec 55%, #1894c4);
+    box-shadow: 0 8px 30px rgba(60, 190, 255, .35), inset 0 1px 0 rgba(255,255,255,.7);
+    transition: transform .15s, box-shadow .15s, filter .15s;
+  }
+  .btn:hover { transform: translateY(-2px); filter: brightness(1.08); box-shadow: 0 12px 40px rgba(60,190,255,.5), inset 0 1px 0 rgba(255,255,255,.7); }
+  .btn:active { transform: translateY(0); }
+  .btn.ghost {
+    background: rgba(255,255,255,.04); color: #bcd6f0; border: 1px solid rgba(255,255,255,.14);
+    box-shadow: none; padding: 15px 26px;
+  }
+  .btn.ghost:hover { background: rgba(255,255,255,.08); box-shadow: none; color: #fff; }
+  .btn.gold { background: linear-gradient(180deg, #ffe6a8, #ffc94f 55%, #c8892a); color: #221402; box-shadow: 0 8px 30px rgba(255,190,70,.3); }
+  .btn.small { padding: 10px 20px; font-size: 12px; letter-spacing: .14em; }
+  .btn:disabled { opacity: .35; filter: grayscale(.6); cursor: not-allowed; transform: none; }
+
+  .title-meta { margin-top: 26px; display: flex; gap: 26px; font-size: 10px; letter-spacing: .18em; color: #5f7893; animation: fadeUp .9s .56s both; }
+  .title-meta b { color: #9fc3e2; font-weight: 700; }
+  .title-controls {
+    margin-top: 34px; display: flex; gap: 30px; flex-wrap: wrap; justify-content: center;
+    animation: fadeUp .9s .64s both; max-width: 860px; padding: 0 20px;
+  }
+  .ctrl { display: flex; align-items: center; gap: 9px; font-size: 10.5px; color: #7e97b2; letter-spacing: .08em; }
+  .ctrl .keys { display: flex; gap: 3px; }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+
+  /* upgrade screen */
+  #upgrade-screen { flex-direction: column; }
+  .up-head { text-align: center; margin-bottom: 34px; }
+  .up-kicker { font-size: 10px; letter-spacing: .5em; color: var(--cyan); font-weight: 700; margin-bottom: 10px; }
+  .up-title { font-size: 34px; font-weight: 900; letter-spacing: .1em; }
+  .up-sub { margin-top: 8px; font-size: 12px; color: var(--muted); letter-spacing: .16em; }
+  .cards { display: flex; gap: 20px; align-items: stretch; perspective: 1200px; }
+  .card {
+    pointer-events: auto; cursor: pointer; width: 218px; min-height: 300px;
+    background: linear-gradient(175deg, rgba(20, 30, 46, .97), rgba(7, 11, 18, .97));
+    border: 1px solid rgba(140, 180, 220, .18); border-radius: 16px; padding: 26px 22px 22px;
+    display: flex; flex-direction: column; align-items: center; text-align: center; position: relative;
+    transition: transform .2s cubic-bezier(.2,.8,.3,1.2), box-shadow .2s, border-color .2s;
+    box-shadow: 0 22px 50px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06);
+    overflow: hidden;
+  }
+  .card::before {
+    content: ""; position: absolute; inset: 0 0 auto; height: 3px;
+    background: var(--rar-color, #8aa4c0); box-shadow: 0 0 18px var(--rar-color, #8aa4c0);
+  }
+  .card::after {
+    content: ""; position: absolute; width: 220px; height: 220px; border-radius: 50%;
+    top: -90px; left: 50%; transform: translateX(-50%);
+    background: radial-gradient(circle, var(--rar-color, #8aa4c0) 0%, transparent 65%);
+    opacity: .13; pointer-events: none;
+  }
+  .card:hover { transform: translateY(-8px) scale(1.025); border-color: var(--rar-color, #8aa4c0); box-shadow: 0 28px 60px rgba(0,0,0,.65), 0 0 40px -10px var(--rar-color, #8aa4c0); }
+  .card.rar-common { --rar-color: #9fb6cc; }
+  .card.rar-rare { --rar-color: #5ee7ff; }
+  .card.rar-epic { --rar-color: #b28bff; }
+  .card.rar-legendary { --rar-color: #ffcf6b; }
+  .card .rar {
+    font-size: 9px; letter-spacing: .3em; font-weight: 800; color: var(--rar-color); margin-bottom: 18px;
+  }
+  .card .icon {
+    width: 78px; height: 78px; border-radius: 20px; display: flex; align-items: center; justify-content: center;
+    font-size: 40px; margin-bottom: 20px; background: rgba(255,255,255,.035);
+    border: 1px solid rgba(255,255,255,.08); box-shadow: inset 0 1px 0 rgba(255,255,255,.09), 0 0 30px -8px var(--rar-color);
+    position: relative; z-index: 1;
+  }
+  .card .cname { font-size: 19px; font-weight: 800; letter-spacing: .06em; margin-bottom: 10px; z-index: 1; }
+  .card .cdesc { font-size: 12px; line-height: 1.75; color: #93a9c2; z-index: 1; flex: 1; }
+  .card .cstack { font-size: 9px; color: #5b728b; letter-spacing: .14em; margin-top: 10px; }
+  .card .hkey {
+    position: absolute; top: 12px; right: 13px; font-size: 9px; color: #637b95;
+    border: 1px solid rgba(255,255,255,.1); border-radius: 4px; padding: 2px 5px;
+  }
+  .up-foot { margin-top: 34px; display: flex; align-items: center; gap: 16px; }
+  .up-gold { font-size: 12px; color: var(--gold); letter-spacing: .1em; display: flex; align-items: center; gap: 7px; }
+  .up-hint { font-size: 10px; color: #5c748d; letter-spacing: .12em; }
+
+  /* game over */
+  #gameover-screen { flex-direction: column; }
+  .go-kicker { font-size: 10px; letter-spacing: .55em; color: var(--red); font-weight: 800; margin-bottom: 12px; }
+  .go-title { font-size: clamp(38px, 7vw, 76px); font-weight: 900; letter-spacing: .14em;
+    background: linear-gradient(180deg, #fff 10%, #ff9aa8 55%, #8a1430 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 4px 24px rgba(255, 40, 80, .25)); }
+  .go-stats { margin-top: 32px; display: flex; gap: 14px; }
+  .go-stat { min-width: 108px; padding: 16px 20px; text-align: center; }
+  .go-stat .v { font-size: 26px; font-weight: 900; color: #eaf4ff; font-variant-numeric: tabular-nums; }
+  .go-stat .k { font-size: 9px; letter-spacing: .2em; color: var(--muted); margin-top: 5px; font-weight: 700; }
+  .go-actions { margin-top: 34px; display: flex; gap: 12px; }
+  .go-seed { margin-top: 24px; font-size: 9px; letter-spacing: .3em; color: #4c627a; }
+
+  /* pause */
+  #pause-screen { flex-direction: column; }
+  .pause-title { font-size: 44px; font-weight: 900; letter-spacing: .4em; margin-bottom: 30px; text-indent: .4em; }
+  .pause-actions { display: flex; flex-direction: column; gap: 12px; width: 260px; }
+  .pause-actions .btn { width: 100%; padding: 14px; }
+  .pause-hint { margin-top: 28px; font-size: 10px; color: #566e86; letter-spacing: .18em; }
+
+  /* floor banner + transitions */
+  #floor-banner {
+    position: fixed; left: 0; right: 0; top: 38%; z-index: 20; text-align: center; pointer-events: none;
+    opacity: 0;
+  }
+  #floor-banner.show { animation: bannerIn 2.9s cubic-bezier(.2,.9,.3,1) forwards; }
+  #floor-banner .fb-k { font-size: 10px; letter-spacing: .6em; color: var(--cyan); font-weight: 700; }
+  #floor-banner .fb-t { font-size: clamp(28px, 4.6vw, 50px); font-weight: 900; letter-spacing: .2em; margin-top: 8px;
+    text-shadow: 0 4px 40px rgba(0,0,0,.8); }
+  #floor-banner .fb-s { font-size: 10px; letter-spacing: .3em; color: var(--muted); margin-top: 10px; }
+  @keyframes bannerIn {
+    0% { opacity: 0; transform: translateY(24px) scale(.97); filter: blur(8px); }
+    14% { opacity: 1; transform: none; filter: blur(0); }
+    78% { opacity: 1; }
+    100% { opacity: 0; transform: translateY(-16px); filter: blur(4px); }
+  }
+  #fade { position: fixed; inset: 0; z-index: 25; background: #03050a; opacity: 0; pointer-events: none; transition: opacity .45s; }
+  #fade.on { opacity: 1; }
+
+  /* loading */
+  #loading { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center;
+    background: #05070b; flex-direction: column; gap: 18px; transition: opacity .5s; }
+  #loading .bomb { font-size: 42px; animation: loadBomb 1s ease-in-out infinite; filter: drop-shadow(0 0 20px rgba(255,150,60,.5)); }
+  #loading .txt { font-size: 10px; letter-spacing: .5em; color: #5f7893; }
+  #loading.gone { opacity: 0; pointer-events: none; }
+  @keyframes loadBomb { 0%,100% { transform: scale(1) rotate(-4deg); } 50% { transform: scale(1.18) rotate(4deg); } }
+
+  /* scrollbar-free, disable text selection */
+  ::selection { background: rgba(94,231,255,.25); }
+
+  @media (max-width: 900px) {
+    .hud-right-mid { display: none; }
+    .controls-hint { display: none; }
+    #minimap-wrap { transform: scale(.8); transform-origin: bottom right; }
+    .cards { gap: 10px; }
+    .card { width: 160px; min-height: 260px; padding: 20px 14px; }
+    .card .icon { width: 60px; height: 60px; font-size: 30px; }
+    .logo { letter-spacing: 0; }
+  }
+</style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div class="grain-overlay"></div>
+
+  <!-- ═══════════ HUD ═══════════ -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="panel floor-badge">
+        <div class="fl" id="hud-floor-label">FLOOR 01</div>
+        <div class="name" id="hud-biome">苔痕墓穴</div>
+        <div class="tim mono" id="hud-timer">00:00</div>
+      </div>
+    </div>
+    <div class="hud-tr">
+      <div class="panel gold-chip"><span class="coin"></span><span id="hud-gold">0</span></div>
+      <div class="icon-btn" id="btn-view" title="切换视角 (V)">🎥</div>
+      <div class="icon-btn" id="btn-mute" title="静音 (M)">🔊</div>
+      <div class="icon-btn" id="btn-pause" title="暂停 (P)">❚❚</div>
+    </div>
+
+    <div class="hud-right-mid">
+      <div class="panel enemy-chip">剩余敌人 <b id="hud-enemies">0</b></div>
+      <div class="panel mod-chip hidden" id="mods-chip">
+        <span class="mod-k">异常</span><span id="hud-mods"></span>
+      </div>
+    </div>
+
+    <div id="bossbar" class="hidden">
+      <div class="boss-name"><span id="boss-name">深渊魔像</span><span id="boss-hp-txt">0 / 0</span></div>
+      <div class="boss-track"><div class="boss-fill" id="boss-fill"></div></div>
+    </div>
+
+    <div class="hud-bl">
+      <div class="panel vit-panel">
+        <div class="hearts" id="hud-hearts"></div>
+        <div class="shield-row hidden" id="hud-shield-row">
+          <span>护盾</span><span class="shield-orb" id="hud-shield"></span>
+        </div>
+        <div class="stats-row">
+          <div class="stat"><span class="ic">💣</span><span class="val" id="hud-bombs">1</span><span class="lb">炸弹</span></div>
+          <div class="stat"><span class="ic">🔥</span><span class="val" id="hud-blast">1</span><span class="lb">范围</span></div>
+          <div class="stat"><span class="ic">👟</span><span class="val" id="hud-speed">1.0</span><span class="lb">速度</span></div>
+          <div class="stat"><span class="ic">☠</span><span class="val" id="hud-kills">0</span><span class="lb">击杀</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls-hint panel">
+      <span><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> 移动</span>
+      <span>🖱 点击移动 · 拖拽平移</span>
+      <span><span class="key">SPACE</span> 放炸弹</span>
+      <span><span class="key">E</span> 遥控引爆</span>
+      <span><span class="key">V</span> 视角</span>
+      <span><span class="key">P</span> 暂停</span>
+    </div>
+
+    <div id="toasts"></div>
+
+    <div id="minimap-wrap" class="panel">
+      <canvas id="minimap" width="196" height="150"></canvas>
+      <div class="mm-label"><span>区域地图</span><span id="mm-pct">探索 0%</span></div>
+    </div>
+  </div>
+
+  <div id="damage-vignette"></div>
+  <div id="lowhp"></div>
+  <div id="white-flash"></div>
+  <div id="fade"></div>
+
+  <div id="floor-banner">
+    <div class="fb-k" id="fb-k">FLOOR 01</div>
+    <div class="fb-t" id="fb-t">苔痕墓穴</div>
+    <div class="fb-s" id="fb-s">THE MOSSY CRYPT</div>
+  </div>
+
+  <!-- ═══════════ TITLE ═══════════ -->
+  <div id="title-screen" class="screen">
+    <div class="title-kicker">A ROGUELIKE BOMB ODYSSEY</div>
+    <div class="logo">BLAST<em>BOUND</em></div>
+    <div class="subtitle">爆 裂 远 征</div>
+    <div class="tagline">随机地牢 · 连锁爆破 · 一去不返</div>
+    <div class="title-actions">
+      <button class="btn" id="btn-start">开 始 远 征</button>
+      <button class="btn ghost" id="btn-howto">玩 法</button>
+    </div>
+    <div class="title-meta">
+      <span>种子 <b id="title-seed">—</b></span>
+      <span>每次远征都独一无二</span>
+    </div>
+    <div class="title-controls">
+      <div class="ctrl"><span class="keys"><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span></span>移动</div>
+      <div class="ctrl"><span class="keys"><span class="key">LMB</span></span>点击移动 / 拖拽平移</div>
+      <div class="ctrl"><span class="keys"><span class="key">SPACE</span></span>放置炸弹</div>
+      <div class="ctrl"><span class="keys"><span class="key">E</span></span>遥控引爆</div>
+      <div class="ctrl"><span class="keys"><span class="key">V</span></span>切换视角</div>
+      <div class="ctrl"><span class="keys"><span class="key">1</span><span class="key">2</span><span class="key">3</span></span>选择升级</div>
+      <div class="ctrl"><span class="keys"><span class="key">P</span></span>暂停</div>
+      <div class="ctrl"><span class="keys"><span class="key">M</span></span>静音</div>
+    </div>
+  </div>
+
+  <!-- ═══════════ UPGRADE ═══════════ -->
+  <div id="upgrade-screen" class="screen dark hidden">
+    <div class="up-head">
+      <div class="up-kicker" id="up-kicker">LEVEL CLEARED</div>
+      <div class="up-title">选择一项强化</div>
+      <div class="up-sub" id="up-sub">第 <span id="up-floor">1</span> 层已肃清 · 传送门正在等待</div>
+    </div>
+    <div class="cards" id="upgrade-cards"></div>
+    <div class="up-foot">
+      <button class="btn ghost small" id="btn-reroll">重 抽 <span id="reroll-cost" style="color:var(--gold)">15</span> 金币</button>
+      <div class="up-gold"><span class="coin" style="width:11px;height:11px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3c9,#ffc94f 45%,#a56a10);display:inline-block;box-shadow:0 0 8px rgba(255,200,80,.6)"></span><span id="up-gold">0</span></div>
+      <div class="up-hint">按 1 / 2 / 3 选择 · R 重抽</div>
+    </div>
+  </div>
+
+  <!-- ═══════════ GAME OVER ═══════════ -->
+  <div id="gameover-screen" class="screen dark hidden">
+    <div class="go-kicker">EXPEDITION TERMINATED</div>
+    <div class="go-title">远征结束</div>
+    <div class="go-stats">
+      <div class="panel go-stat"><div class="v" id="go-floor">1</div><div class="k">到达层数</div></div>
+      <div class="panel go-stat"><div class="v" id="go-kills">0</div><div class="k">击杀</div></div>
+      <div class="panel go-stat"><div class="v" id="go-gold">0</div><div class="k">金币</div></div>
+      <div class="panel go-stat"><div class="v" id="go-time">00:00</div><div class="k">用时</div></div>
+    </div>
+    <div class="go-actions">
+      <button class="btn" id="btn-retry">再 来 一 次</button>
+      <button class="btn ghost" id="btn-title">返 回 标 题</button>
+    </div>
+    <div class="go-seed">RUN SEED · <span id="go-seed">—</span></div>
+  </div>
+
+  <!-- ═══════════ PAUSE ═══════════ -->
+  <div id="pause-screen" class="screen dark hidden">
+    <div class="pause-title">暂 停</div>
+    <div class="pause-actions">
+      <button class="btn" id="btn-resume">继 续 远 征</button>
+      <button class="btn ghost" id="btn-pause-mute">音 效：开</button>
+      <button class="btn ghost" id="btn-pause-restart">重 新 开 始</button>
+    </div>
+    <div class="pause-hint">按 P / ESC 继续</div>
+  </div>
+
+  <div id="loading"><div class="bomb">💣</div><div class="txt">正在点燃引信…</div></div>
+
+  <script>
+    window.__errors = [];
+    window.addEventListener('error', (e) => {
+      window.__errors.push(String(e.message) + ' @ ' + (e.filename || '') + ':' + (e.lineno || 0));
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      window.__errors.push('promise: ' + String(e.reason));
+    });
+  </script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/jsm/"
+      }
+    }
+  </script>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
