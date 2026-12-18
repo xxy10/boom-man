@@ -21,6 +21,7 @@ export class UI {
       kills: $('hud-kills'),
       gold: $('hud-gold'),
       enemies: $('hud-enemies'),
+      wave: $('hud-wave'),
       floorLabel: $('hud-floor-label'),
       biome: $('hud-biome'),
       timer: $('hud-timer'),
@@ -69,6 +70,7 @@ export class UI {
     this.bannerTimer = null;
     this.toastTimers = [];
     this.upgradeState = null;
+    this.upgradeSelected = 0;
     this.bind();
   }
 
@@ -175,6 +177,17 @@ export class UI {
     this.el.enemies.textContent = n;
   }
 
+  setWave(current, total) {
+    if (!this.el.wave) return;
+    if (!total || total <= 1) {
+      this.el.wave.classList.add('hidden');
+      this.el.wave.textContent = '';
+      return;
+    }
+    this.el.wave.classList.remove('hidden');
+    this.el.wave.textContent = `· 波 ${current}/${total}`;
+  }
+
   updateTimer(sec) {
     const s = fmtTime(sec);
     if (this._lastTimer === s) return;
@@ -227,7 +240,12 @@ export class UI {
     const chip = $('mods-chip');
     const text = $('hud-mods');
     if (!chip || !text) return;
-    if (!mods || !mods.length) { chip.classList.add('hidden'); return; }
+    if (!mods || !mods.length) {
+      chip.classList.add('hidden');
+      text.textContent = '';
+      chip.style.borderColor = '';
+      return;
+    }
     chip.classList.remove('hidden');
     text.innerHTML = mods.map((m) => `${m.icon} ${m.name}`).join(' · ');
     chip.style.borderColor = mods[0].color + '66';
@@ -254,6 +272,7 @@ export class UI {
 
   showUpgrade(offer, opts) {
     this.upgradeState = { ...opts, offer };
+    this.upgradeSelected = 0;
     this.el.upFloor.textContent = opts.floor;
     this.el.upKicker.textContent = opts.mode === 'relic' ? 'RELIC FOUND' : 'LEVEL CLEARED';
     this.el.upSub.innerHTML = opts.mode === 'relic'
@@ -283,11 +302,42 @@ export class UI {
         const fn = this.upgradeState.onPick;
         if (fn) fn(upg);
       });
+      card.addEventListener('mouseenter', () => this.selectUpgrade(i));
       container.appendChild(card);
     });
     this.el.upGold.textContent = this.game.gold;
     this.el.rerollCost.textContent = opts.rerollCost;
     this.el.reroll.disabled = this.game.gold < opts.rerollCost;
+    this.updateUpgradeSelection();
+  }
+
+  selectUpgrade(i) {
+    if (!this.upgradeState || !this.upgradeState.offer) return;
+    const n = this.upgradeState.offer.length;
+    if (!n) return;
+    this.upgradeSelected = ((i % n) + n) % n;
+    this.updateUpgradeSelection();
+  }
+
+  updateUpgradeSelection() {
+    const cards = this.el.upgradeCards.children;
+    for (let i = 0; i < cards.length; i++) {
+      cards[i].classList.toggle('selected', i === this.upgradeSelected);
+    }
+  }
+
+  confirmUpgrade() {
+    const st = this.upgradeState;
+    if (!st || !st.offer) return;
+    const upg = st.offer[this.upgradeSelected] || st.offer[0];
+    if (upg && st.onPick) st.onPick(upg);
+  }
+
+  rerollUpgrade() {
+    const st = this.upgradeState;
+    if (!st || !st.onReroll) return;
+    if (this.game.gold < st.rerollCost) return;
+    st.onReroll();
   }
 
   hideUpgrade() {

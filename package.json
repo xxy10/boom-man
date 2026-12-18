@@ -1,0 +1,13 @@
+{
+  "name": "blastbound",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "BLASTBOUND · 爆裂远征 — procedural roguelike bomberman",
+  "scripts": {
+    "dev": "python dev-server.py",
+    "build:web": "node scripts/build-web.mjs",
+    "build:win": "node scripts/build-windows.mjs",
+    "icon": "python scripts/make-icon.py"
+  }
+}

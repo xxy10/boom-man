@@ -1,0 +1,10 @@
+{
+  "name": "blastbound",
+  "productName": "BLASTBOUND",
+  "version": "1.0.0",
+  "description": "BLASTBOUND · 爆裂远征 — a procedural roguelike bomberman",
+  "main": "main.js",
+  "author": "BLASTBOUND",
+  "license": "MIT",
+  "private": true
+}

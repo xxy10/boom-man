@@ -5,46 +5,46 @@ import { RNG } from './rng.js';
 export const THEMES = [
   {
     key: 'crypt', name: '苔痕墓穴', en: 'THE MOSSY CRYPT',
-    floorTint: 0x9fb894, wallTint: 0x84a078, blockTint: 0xc08d52,
+    floorTint: 0xaab4a6, wallTint: 0x8d7f68, blockTint: 0xc89054,
     fog: 0x0a1410, bg: 0x060d0a, accent: 0x9dffa0, accent2: 0x5ee7ff,
-    hemiSky: 0xbfffe0, hemiGround: 0x1a2618, hemiInt: 0.75,
-    sunColor: 0xfff1cf, sunInt: 1.85,
+    hemiSky: 0xe6ffe8, hemiGround: 0x2c2a22, hemiInt: 0.6,
+    sunColor: 0xfff1cf, sunInt: 1.9,
     dust: 0xc8ffd4, decor: 'mushroom', hazardRate: 0.0, torchRate: 0.055,
     killColor: 0x8dff8a
   },
   {
     key: 'frost', name: '霜封穹库', en: 'THE FROZEN VAULT',
-    floorTint: 0x9cc3de, wallTint: 0x7fa6c9, blockTint: 0xbfe1ef,
+    floorTint: 0xa9c1d6, wallTint: 0x74859c, blockTint: 0xb98f63,
     fog: 0x071019, bg: 0x050b12, accent: 0x8feaff, accent2: 0x9fbdff,
-    hemiSky: 0xd8f2ff, hemiGround: 0x142233, hemiInt: 0.85,
-    sunColor: 0xd6ecff, sunInt: 1.85,
+    hemiSky: 0xe0f4ff, hemiGround: 0x1e2a3a, hemiInt: 0.65,
+    sunColor: 0xd6ecff, sunInt: 1.9,
     dust: 0xd8f4ff, decor: 'crystal', hazardRate: 0.0, torchRate: 0.045,
     killColor: 0x9fe6ff
   },
   {
     key: 'ember', name: '烬火熔窟', en: 'THE EMBER HOLLOW',
-    floorTint: 0xb08a78, wallTint: 0x9b6252, blockTint: 0xc98b5a,
+    floorTint: 0xb08f80, wallTint: 0x6f584f, blockTint: 0xcb8f5f,
     fog: 0x170907, bg: 0x0c0504, accent: 0xff9a4a, accent2: 0xffd06b,
-    hemiSky: 0xffc9a0, hemiGround: 0x2a0f08, hemiInt: 0.72,
-    sunColor: 0xffb277, sunInt: 2.0,
+    hemiSky: 0xffd8b0, hemiGround: 0x2a1610, hemiInt: 0.58,
+    sunColor: 0xffb277, sunInt: 2.05,
     dust: 0xffb066, decor: 'ember', hazardRate: 0.075, torchRate: 0.075,
     killColor: 0xffa04a
   },
   {
     key: 'sanctum', name: '黄金圣所', en: 'THE GILDED SANCTUM',
-    floorTint: 0xcdb488, wallTint: 0xb99c6c, blockTint: 0xd6b05e,
+    floorTint: 0xcab894, wallTint: 0xa58e68, blockTint: 0xb0783c,
     fog: 0x16110a, bg: 0x0b0805, accent: 0xffd88a, accent2: 0x7dffd4,
-    hemiSky: 0xfff0c4, hemiGround: 0x2a2011, hemiInt: 0.8,
+    hemiSky: 0xfff2cf, hemiGround: 0x2a2318, hemiInt: 0.62,
     sunColor: 0xffe1a8, sunInt: 1.95,
     dust: 0xffe0a0, decor: 'gold', hazardRate: 0.03, torchRate: 0.07,
     killColor: 0xffd06b
   },
   {
     key: 'void', name: '虚空回廊', en: 'THE VOID REACH',
-    floorTint: 0xa89ad0, wallTint: 0x7e6ead, blockTint: 0xa08cd0,
+    floorTint: 0xb3aac7, wallTint: 0x5f587f, blockTint: 0xc9a36a,
     fog: 0x0a0716, bg: 0x06040f, accent: 0xc9a0ff, accent2: 0x5ee7ff,
-    hemiSky: 0xdcc4ff, hemiGround: 0x150e28, hemiInt: 0.75,
-    sunColor: 0xcbb8ff, sunInt: 1.8,
+    hemiSky: 0xe6d8ff, hemiGround: 0x1a1430, hemiInt: 0.6,
+    sunColor: 0xcbb8ff, sunInt: 1.85,
     dust: 0xd0b0ff, decor: 'shard', hazardRate: 0.05, torchRate: 0.05,
     killColor: 0xc9a0ff
   }
@@ -126,9 +126,9 @@ function texFrom(cnv, { srgb = true, repeat = 1, aniso = 8 } = {}) {
 // surface textures (neutral so a single set can be tinted per biome)
 function makeFloor(rng) {
   const S = 256, c = canvas(S), ctx = c.getContext('2d');
-  const noise = makeNoise(S, rng, 42, 5);
+  const noise = makeNoise(S, rng, 42, 4);
   const fine = makeNoise(S, rng.fork('fine'), 7, 2);
-  ctx.fillStyle = '#b6b1a8';
+  ctx.fillStyle = '#c9c4b9';
   ctx.fillRect(0, 0, S, S);
   const img = ctx.getImageData(0, 0, S, S);
   const d = img.data;
@@ -136,16 +136,16 @@ function makeFloor(rng) {
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
       const i = (y * S + x) * 4;
-      let v = 0.66 + (noise[y * S + x] - 0.5) * 0.34 + (fine[y * S + x] - 0.5) * 0.1;
+      let v = 0.78 + (noise[y * S + x] - 0.5) * 0.18 + (fine[y * S + x] - 0.5) * 0.06;
       const mx = Math.min(x % slab, slab - (x % slab));
       const my = Math.min(y % slab, slab - (y % slab));
       const edge = Math.min(mx, my);
       let grout = 0;
-      if (edge < 3.5) { grout = 1; v *= 0.52; }
-      else if (edge < 6) v *= 0.82;
-      else if (edge < 9) v *= 1.06;
+      if (edge < 3.5) { grout = 1; v *= 0.7; }
+      else if (edge < 6) v *= 0.9;
+      else if (edge < 9) v *= 1.03;
       d[i] = d[i + 1] = d[i + 2] = Math.min(255, v * 255);
-      if (grout) d[i + 2] *= 0.97;
+      if (grout) d[i + 2] *= 0.98;
       d[i + 3] = 255;
     }
   }
@@ -153,39 +153,39 @@ function makeFloor(rng) {
 
   // cracks
   ctx.lineCap = 'round';
-  for (let k = 0; k < 14; k++) {
+  for (let k = 0; k < 8; k++) {
     let x = rng.float(0, S), y = rng.float(0, S);
     let ang = rng.float(0, Math.PI * 2);
     ctx.beginPath();
     ctx.moveTo(x, y);
-    const segs = rng.int(3, 8);
+    const segs = rng.int(3, 6);
     for (let s = 0; s < segs; s++) {
-      ang += rng.float(-0.8, 0.8);
-      const len = rng.float(4, 16);
+      ang += rng.float(-0.7, 0.7);
+      const len = rng.float(4, 12);
       x += Math.cos(ang) * len;
       y += Math.sin(ang) * len;
       ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = `rgba(50,48,44,${rng.float(0.16, 0.34)})`;
-    ctx.lineWidth = rng.float(0.6, 1.6);
+    ctx.strokeStyle = `rgba(64,60,52,${rng.float(0.14, 0.26)})`;
+    ctx.lineWidth = rng.float(0.7, 1.4);
     ctx.stroke();
   }
-  // speckles / pits
-  for (let k = 0; k < 380; k++) {
-    const x = rng.float(0, S), y = rng.float(0, S), r = rng.float(0.4, 1.7);
+  // speckles
+  for (let k = 0; k < 160; k++) {
+    const x = rng.float(0, S), y = rng.float(0, S), r = rng.float(0.4, 1.4);
     ctx.fillStyle = rng.chance(0.5)
-      ? `rgba(60,58,52,${rng.float(0.1, 0.3)})`
-      : `rgba(240,235,220,${rng.float(0.08, 0.24)})`;
+      ? `rgba(80,74,64,${rng.float(0.08, 0.2)})`
+      : `rgba(255,250,238,${rng.float(0.06, 0.18)})`;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
-  // moss-ish stains (neutral dark)
-  for (let k = 0; k < 7; k++) {
-    const x = rng.float(0, S), y = rng.float(0, S), r = rng.float(14, 48);
+  // soft stains
+  for (let k = 0; k < 3; k++) {
+    const x = rng.float(0, S), y = rng.float(0, S), r = rng.float(18, 46);
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, `rgba(64,70,58,${rng.float(0.12, 0.22)})`);
-    g.addColorStop(1, 'rgba(64,70,58,0)');
+    g.addColorStop(0, `rgba(88,82,68,${rng.float(0.07, 0.14)})`);
+    g.addColorStop(1, 'rgba(88,82,68,0)');
     ctx.fillStyle = g;
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
@@ -194,26 +194,26 @@ function makeFloor(rng) {
 
 function makeWall(rng) {
   const S = 256, c = canvas(S), ctx = c.getContext('2d');
-  const noise = makeNoise(S, rng, 54, 5);
-  ctx.fillStyle = '#a9a49a';
+  const noise = makeNoise(S, rng, 58, 4);
+  ctx.fillStyle = '#bcb6a9';
   ctx.fillRect(0, 0, S, S);
   const img = ctx.getImageData(0, 0, S, S);
   const d = img.data;
-  const rows = 6, bh = S / rows;
+  const rows = 4, bh = S / rows;
+  const bw = S / 3;
   for (let y = 0; y < S; y++) {
     const row = Math.floor(y / bh);
     const yy = y % bh;
-    const offset = row % 2 === 0 ? 0 : S / 8;
+    const offset = row % 2 === 0 ? 0 : S / 6;
     for (let x = 0; x < S; x++) {
-      const xx = (x + offset) % (S / 4);
-      const mortar = xx < 3.2 || yy < 3.2;
-      let v = 0.6 + (noise[y * S + x] - 0.5) * 0.4;
-      if (mortar) v *= 0.5;
+      const xx = (x + offset) % bw;
+      const mortar = xx < 4.5 || yy < 4.5;
+      let v = 0.74 + (noise[y * S + x] - 0.5) * 0.2;
+      if (mortar) v *= 0.66;
       else {
-        if (xx < 7) v *= 0.86;
-        if (yy < 7.5) v *= 1.12;
-        if (yy > bh - 5) v *= 0.86;
-        v += (Math.sin((x * 0.13 + y * 0.07)) * 0.5 + 0.5) * 0.03;
+        if (xx < 8) v *= 0.92;
+        if (yy < 8) v *= 1.06;
+        if (yy > bh - 6) v *= 0.92;
       }
       const i = (y * S + x) * 4;
       d[i] = d[i + 1] = d[i + 2] = Math.min(255, v * 255);
@@ -221,23 +221,23 @@ function makeWall(rng) {
     }
   }
   ctx.putImageData(img, 0, 0);
-  // brick chips
-  for (let k = 0; k < 26; k++) {
+  // chips
+  for (let k = 0; k < 10; k++) {
     const x = rng.float(0, S), y = rng.float(0, S);
-    ctx.fillStyle = `rgba(55,52,48,${rng.float(0.18, 0.4)})`;
+    ctx.fillStyle = `rgba(70,64,56,${rng.float(0.12, 0.26)})`;
     ctx.beginPath();
     ctx.ellipse(x, y, rng.float(2, 7), rng.float(1, 4), rng.float(0, 3), 0, Math.PI * 2);
     ctx.fill();
   }
-  // drip stains from top
-  for (let k = 0; k < 12; k++) {
+  // faint drips
+  for (let k = 0; k < 5; k++) {
     const x = rng.float(0, S);
-    const h = rng.float(20, 90);
+    const h = rng.float(20, 70);
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, `rgba(52,58,50,${rng.float(0.15, 0.3)})`);
-    g.addColorStop(1, 'rgba(52,58,50,0)');
+    g.addColorStop(0, `rgba(72,76,64,${rng.float(0.08, 0.16)})`);
+    g.addColorStop(1, 'rgba(72,76,64,0)');
     ctx.fillStyle = g;
-    ctx.fillRect(x, 0, rng.float(2, 8), h);
+    ctx.fillRect(x, 0, rng.float(2, 7), h);
   }
   return { albedo: c, bump: bumpFromAlbedo(c) };
 }
@@ -312,6 +312,59 @@ function makeBlock(rng) {
     ctx.stroke();
   }
   return { albedo: c, bump: bumpFromAlbedo(c) };
+}
+
+function makeAbyss(rng) {
+  const S = 256, c = canvas(S), ctx = c.getContext('2d');
+  const broad = makeNoise(S, rng, 70, 4);
+  const fine = makeNoise(S, rng.fork('fine'), 6, 2);
+  const img = ctx.createImageData(S, S);
+  const d = img.data;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const i = (y * S + x) * 4;
+      const v = 0.44 + (broad[y * S + x] - 0.5) * 0.26 + (fine[y * S + x] - 0.5) * 0.05;
+      d[i] = d[i + 1] = d[i + 2] = Math.min(255, Math.max(0, v * 255));
+      d[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  // soft damp patches, no geometric lines so the underlay never reads as floor
+  for (let k = 0; k < 7; k++) {
+    const x = rng.float(0, S), y = rng.float(0, S), r = rng.float(22, 62);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(22,24,22,${rng.float(0.12, 0.22)})`);
+    g.addColorStop(1, 'rgba(22,24,22,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // scattered pebbles and cracks
+  for (let k = 0; k < 90; k++) {
+    const x = rng.float(0, S), y = rng.float(0, S), r = rng.float(0.6, 2.4);
+    ctx.fillStyle = rng.chance(0.5)
+      ? `rgba(120,116,104,${rng.float(0.06, 0.14)})`
+      : `rgba(20,20,18,${rng.float(0.08, 0.18)})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * rng.float(0.5, 1), rng.float(0, 3), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.lineCap = 'round';
+  for (let k = 0; k < 5; k++) {
+    let x = rng.float(0, S), y = rng.float(0, S);
+    let ang = rng.float(0, Math.PI * 2);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let s = 0; s < rng.int(4, 7); s++) {
+      ang += rng.float(-0.8, 0.8);
+      x += Math.cos(ang) * rng.float(6, 16);
+      y += Math.sin(ang) * rng.float(6, 16);
+      ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = `rgba(16,16,14,${rng.float(0.12, 0.2)})`;
+    ctx.lineWidth = rng.float(0.8, 1.6);
+    ctx.stroke();
+  }
+  return c;
 }
 
 function makeLava(rng) {
@@ -466,6 +519,7 @@ export function createTextures(renderer) {
     wallBump: texFrom(wall.bump, { srgb: false, aniso }),
     blockMap: texFrom(block.albedo, { aniso }),
     blockBump: texFrom(block.bump, { srgb: false, aniso }),
+    abyssMap: texFrom(makeAbyss(rng.fork('abyss')), { aniso }),
     lavaMap: texFrom(makeLava(rng.fork('lava')), { aniso }),
     portalMap: texFrom(makePortal(rng.fork('portal')), { aniso }),
     glow: texFrom(makeGlow(), { srgb: true }),

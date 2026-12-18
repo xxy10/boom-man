@@ -26,7 +26,8 @@
     user-select: none;
     cursor: default;
   }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+  #game.dragging { cursor: grabbing; }
   canvas { outline: none; }
 
   /* ---------- generic helpers ---------- */
@@ -46,6 +47,7 @@
     border-radius: 12px;
     backdrop-filter: blur(8px);
     box-shadow: 0 10px 30px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .05);
+    pointer-events: auto;
   }
   .hud-top {
     position: absolute; top: 18px; left: 20px; display: flex; gap: 10px; align-items: stretch;
@@ -76,6 +78,8 @@
     background: linear-gradient(160deg, rgba(46, 34, 14, .85), rgba(12, 9, 4, .8));
   }
   .mod-chip .mod-k { font-size: 9px; letter-spacing: .24em; color: #9b7c43; }
+  .wave-mini { font-size: 9px; letter-spacing: .12em; color: #7fd4e8; font-weight: 700; }
+  .wave-mini.hidden { display: none; }
   .icon-btn {
     pointer-events: auto; width: 38px; height: 38px; border-radius: 10px; cursor: pointer;
     display: flex; align-items: center; justify-content: center; font-size: 15px; color: var(--muted);
@@ -250,6 +254,12 @@
     opacity: .13; pointer-events: none;
   }
   .card:hover { transform: translateY(-8px) scale(1.025); border-color: var(--rar-color, #8aa4c0); box-shadow: 0 28px 60px rgba(0,0,0,.65), 0 0 40px -10px var(--rar-color, #8aa4c0); }
+  .card.selected {
+    transform: translateY(-8px) scale(1.025); border-color: var(--rar-color, #8aa4c0);
+    box-shadow: 0 28px 60px rgba(0,0,0,.65), 0 0 44px -8px var(--rar-color, #8aa4c0);
+  }
+  .card.selected::before { height: 4px; box-shadow: 0 0 26px var(--rar-color, #8aa4c0); }
+  .card.selected .cname { text-shadow: 0 0 18px var(--rar-color, #8aa4c0); }
   .card.rar-common { --rar-color: #9fb6cc; }
   .card.rar-rare { --rar-color: #5ee7ff; }
   .card.rar-epic { --rar-color: #b28bff; }
@@ -357,7 +367,7 @@
     </div>
 
     <div class="hud-right-mid">
-      <div class="panel enemy-chip">剩余敌人 <b id="hud-enemies">0</b></div>
+      <div class="panel enemy-chip">剩余敌人 <b id="hud-enemies">0</b><span id="hud-wave" class="wave-mini hidden"></span></div>
       <div class="panel mod-chip hidden" id="mods-chip">
         <span class="mod-k">异常</span><span id="hud-mods"></span>
       </div>
@@ -389,7 +399,9 @@
       <span><span class="key">SPACE</span> 放炸弹</span>
       <span><span class="key">E</span> 遥控引爆</span>
       <span><span class="key">V</span> 视角</span>
+      <span><span class="key">C</span> 回中</span>
       <span><span class="key">P</span> 暂停</span>
+      <span>🎮 摇杆移动 · A 炸弹 · B 引爆 · Y 视角</span>
     </div>
 
     <div id="toasts"></div>
@@ -430,10 +442,11 @@
       <div class="ctrl"><span class="keys"><span class="key">LMB</span></span>点击移动 / 拖拽平移</div>
       <div class="ctrl"><span class="keys"><span class="key">SPACE</span></span>放置炸弹</div>
       <div class="ctrl"><span class="keys"><span class="key">E</span></span>遥控引爆</div>
-      <div class="ctrl"><span class="keys"><span class="key">V</span></span>切换视角</div>
+      <div class="ctrl"><span class="keys"><span class="key">V</span><span class="key">C</span></span>切换视角 / 镜头回中</div>
       <div class="ctrl"><span class="keys"><span class="key">1</span><span class="key">2</span><span class="key">3</span></span>选择升级</div>
       <div class="ctrl"><span class="keys"><span class="key">P</span></span>暂停</div>
       <div class="ctrl"><span class="keys"><span class="key">M</span></span>静音</div>
+      <div class="ctrl"><span class="keys"><span class="key">🎮</span></span>左摇杆移动 · A 炸弹 · B 引爆 · X 回中 · Y 视角 · START 暂停</div>
     </div>
   </div>
 
@@ -448,7 +461,7 @@
     <div class="up-foot">
       <button class="btn ghost small" id="btn-reroll">重 抽 <span id="reroll-cost" style="color:var(--gold)">15</span> 金币</button>
       <div class="up-gold"><span class="coin" style="width:11px;height:11px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3c9,#ffc94f 45%,#a56a10);display:inline-block;box-shadow:0 0 8px rgba(255,200,80,.6)"></span><span id="up-gold">0</span></div>
-      <div class="up-hint">按 1 / 2 / 3 选择 · R 重抽</div>
+      <div class="up-hint">按 1 / 2 / 3 或 ← → 选择 · 回车 / A 确认 · R / X 重抽</div>
     </div>
   </div>
 
@@ -477,7 +490,7 @@
       <button class="btn ghost" id="btn-pause-mute">音 效：开</button>
       <button class="btn ghost" id="btn-pause-restart">重 新 开 始</button>
     </div>
-    <div class="pause-hint">按 P / ESC 继续</div>
+    <div class="pause-hint">按 P / ESC 或 START 继续</div>
   </div>
 
   <div id="loading"><div class="bomb">💣</div><div class="txt">正在点燃引信…</div></div>
@@ -485,10 +498,12 @@
   <script>
     window.__errors = [];
     window.addEventListener('error', (e) => {
-      window.__errors.push(String(e.message) + ' @ ' + (e.filename || '') + ':' + (e.lineno || 0));
+      const stack = e.error && e.error.stack ? ' | ' + String(e.error.stack).slice(0, 1200) : '';
+      window.__errors.push(String(e.message) + ' @ ' + (e.filename || '') + ':' + (e.lineno || 0) + stack);
     });
     window.addEventListener('unhandledrejection', (e) => {
-      window.__errors.push('promise: ' + String(e.reason));
+      const stack = e.reason && e.reason.stack ? ' | ' + String(e.reason.stack).slice(0, 1200) : '';
+      window.__errors.push('promise: ' + String(e.reason) + stack);
     });
   </script>
   <script type="importmap">

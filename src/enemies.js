@@ -1,9 +1,11 @@
 // Enemies: 5 archetypes plus a multi-phase boss, all procedurally modelled.
 import * as THREE from 'three';
 import { CELL } from './level.js';
+import { addInkOutline } from './outline.js';
 
 const _white = new THREE.Color(0xffffff);
 const _tmp = new THREE.Color();
+let TOON_RAMP = null;
 
 const HP_COLORS = {
   slime: 0x74e06a, wisp: 0xb183ff, eye: 0xff4d5f, brute: 0xff8a3c, bomber: 0xffc04d
@@ -14,10 +16,9 @@ export const ENEMY_NAMES = {
 };
 
 function mat(color, opts = {}) {
-  return new THREE.MeshStandardMaterial({
+  return new THREE.MeshToonMaterial({
+    gradientMap: TOON_RAMP,
     color,
-    roughness: opts.roughness ?? 0.55,
-    metalness: opts.metalness ?? 0.12,
     emissive: opts.emissive ?? 0x000000,
     emissiveIntensity: opts.emissiveIntensity ?? 1,
     transparent: opts.transparent ?? false,
@@ -117,6 +118,7 @@ export class Enemy {
     this.visual = new THREE.Group();
     this.root.add(this.visual);
     game.scene.add(this.root);
+    TOON_RAMP = game.textures.toon;
 
     this.shadow = makeShadow(game.textures.shadow, 1.25, 0.62);
     this.root.add(this.shadow);
@@ -137,6 +139,7 @@ export class Enemy {
     }
 
     this.build();
+    this.outlineMat = addInkOutline(this.visual, 0x0a0814, 1.045);
     this.configureStats();
     if (this.elite) {
       this.visual.scale.multiplyScalar(1.25);
@@ -175,7 +178,7 @@ export class Enemy {
     };
 
     if (this.kind === 'slime') {
-      const bodyMat = reg(mat(0x65d95a, { roughness: 0.22, emissive: 0x1d6b1c, emissiveIntensity: 0.55 }));
+      const bodyMat = reg(mat(0x7ef05a, { roughness: 0.22, emissive: 0x2a7a18, emissiveIntensity: 0.6 }));
       this.body = add(new THREE.Mesh(new THREE.SphereGeometry(0.62, 20, 16), bodyMat));
       this.body.position.y = 0.58;
       this.body.scale.set(1, 0.82, 1);
@@ -515,16 +518,22 @@ export class Enemy {
 
   dispose() {
     this.game.scene.remove(this.root);
+    this.dead = true;
     const seen = new Set();
     this.root.traverse((o) => {
-      if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); }
+      // Never dispose sprite geometry: it is shared by every sprite in three.js.
+      if (o.isMesh && o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); }
       if (o.material) {
         const arr = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of arr) if (!seen.has(m)) { seen.add(m); m.dispose(); }
+        for (const m of arr) if (m && !seen.has(m)) { seen.add(m); m.dispose(); }
       }
     });
-    this.hpBar.tex.dispose();
-    this.hpBar.sprite.material.dispose();
+    try {
+      if (this.hpBar) {
+        this.hpBar.tex.dispose();
+        this.hpBar.sprite.material.dispose();
+      }
+    } catch (err) { /* already released */ }
   }
 }
 
@@ -921,7 +930,11 @@ export class Boss extends Enemy {
       const nx = this.pos.x + dir.x * speed * dt;
       const nz = this.pos.z + dir.z * speed * dt;
       const c = this.level.worldToCell(nx, nz);
-      if (this.level.isWalkable(c.x, c.z) && c.x > 1 && c.z > 1 && c.x < this.level.cols - 2 && c.z < this.level.rows - 2) {
+      if (this.game.bombs.bombAt(c.x, c.z)) {
+        // bombs are solid: stop the charge instead of sliding through it
+        this.state = 'idle';
+        this.attackCd = 1.4;
+      } else if (this.level.isWalkable(c.x, c.z) && c.x > 1 && c.z > 1 && c.x < this.level.cols - 2 && c.z < this.level.rows - 2) {
         this.pos.x = nx; this.pos.z = nz;
         this.cell = c;
       }
@@ -948,7 +961,8 @@ export class Boss extends Enemy {
         const nx = this.pos.x + toP.x * 1.35 * dt;
         const nz = this.pos.z + toP.z * 1.35 * dt;
         const c = this.level.worldToCell(nx, nz);
-        if (this.level.isWalkable(c.x, c.z) && this.level.isWalkable(this.cell.x, this.cell.z) && !this.level.isBlock(c.x, c.z)) {
+        if (this.level.isWalkable(c.x, c.z) && !this.level.isBlock(c.x, c.z) &&
+            !this.game.bombs.bombAt(c.x, c.z)) {
           this.pos.x = nx; this.pos.z = nz;
           this.cell = c;
         }

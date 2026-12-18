@@ -1,16 +1,17 @@
 // Pickups: coins, hearts, bomb/fire/speed upgrades, relics. Floaty, glowy, magnetic.
 import * as THREE from 'three';
 
+let TOON_RAMP = null;
+
 const TYPE_COLORS = {
   coin: 0xffcf5a, heart: 0xff4d6a, bomb: 0x9fe8ff,
   blast: 0xff8a3c, speed: 0x7dffd4, relic: 0xc9a0ff
 };
 
 function mat(color, opts = {}) {
-  return new THREE.MeshStandardMaterial({
+  return new THREE.MeshToonMaterial({
+    gradientMap: TOON_RAMP,
     color,
-    roughness: opts.roughness ?? 0.3,
-    metalness: opts.metalness ?? 0.6,
     emissive: opts.emissive ?? color,
     emissiveIntensity: opts.emissiveIntensity ?? 0.35,
     flatShading: opts.flat ?? false
@@ -35,6 +36,7 @@ export class Pickups {
   constructor(game) {
     this.game = game;
     this.list = [];
+    TOON_RAMP = game.textures.toon;
     this.geos = {
       coin: new THREE.CylinderGeometry(0.24, 0.24, 0.07, 20),
       coinRim: new THREE.TorusGeometry(0.235, 0.026, 5, 20),
@@ -182,13 +184,15 @@ export class Pickups {
   }
 
   collect(p) {
-    if (p.dead) return;
+    if (!p || p.dead) return;
     p.dead = true;
     const idx = this.list.indexOf(p);
     if (idx >= 0) this.list.splice(idx, 1);
     this.game.scene.remove(p.group);
-    p.ring.material.dispose();
-    p.glow.material.dispose();
+    try {
+      if (p.ring && p.ring.material) p.ring.material.dispose();
+      if (p.glow && p.glow.material) p.glow.material.dispose();
+    } catch (err) { /* already released */ }
     // shared geometries/materials remain owned by the manager
     this.game.onPickupCollected(p.type, p.value, p.pos.clone());
   }
@@ -210,14 +214,17 @@ export class Pickups {
   dispose() {
     for (const p of this.list) {
       this.game.scene.remove(p.group);
-      p.ring.material.dispose();
-      p.glow.material.dispose();
+      try {
+        if (p.ring && p.ring.material) p.ring.material.dispose();
+        if (p.glow && p.glow.material) p.glow.material.dispose();
+      } catch (err) { /* already released */ }
     }
     this.list.length = 0;
-    for (const g of Object.values(this.geos)) g.dispose();
-    this.ringGeo.dispose();
-    for (const m of Object.values(this.mats)) m.dispose();
-    this.darkMat.dispose();
-    this.glowMatBase.dispose();
+    const set = new Set();
+    for (const g of Object.values(this.geos)) if (g && !set.has(g)) { set.add(g); g.dispose(); }
+    if (this.ringGeo && !set.has(this.ringGeo)) this.ringGeo.dispose();
+    for (const m of Object.values(this.mats)) if (m && !set.has(m)) { set.add(m); m.dispose(); }
+    if (this.darkMat) this.darkMat.dispose();
+    if (this.glowMatBase) this.glowMatBase.dispose();
   }
 }

@@ -2,9 +2,42 @@
 logs
 *.log
 
+# Dependencies and generated frontend output
 node_modules
 dist
 dist-ssr
 *.local
 
+# Local QA screenshots / recordings
 qa
+
+# Desktop and Tauri build output
+release
+build
+.tooling
+desktop-tauri/target
+desktop-tauri/gen
+
+# Installers and archives produced by packaging scripts
+*.zip
+*.7z
+*.msi
+*.nsis
+
+# Editor / OS metadata
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Crash dumps and temporary files
+*.dmp
+*.tmp
+*.temp

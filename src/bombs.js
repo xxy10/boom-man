@@ -14,21 +14,23 @@ export class Bombs {
     this.fuseGeo = new THREE.CylinderGeometry(0.026, 0.036, 0.34, 6);
     this.bandGeo = new THREE.TorusGeometry(0.43, 0.035, 6, 24);
     this.ringGeo = new THREE.TorusGeometry(0.62, 0.035, 6, 30);
-    this.bodyMat = new THREE.MeshStandardMaterial({
-      color: 0x14171e, roughness: 0.28, metalness: 0.75,
+    this.bodyMat = new THREE.MeshToonMaterial({
+      gradientMap: game.textures.toon, color: 0x161b26,
       emissive: 0x0a0f18, emissiveIntensity: 0.6
     });
-    this.bodyMatEnemy = new THREE.MeshStandardMaterial({
-      color: 0x241417, roughness: 0.3, metalness: 0.7,
+    this.bodyMatEnemy = new THREE.MeshToonMaterial({
+      gradientMap: game.textures.toon, color: 0x2a161a,
       emissive: 0x3a0a0c, emissiveIntensity: 0.8
     });
-    this.bandMat = new THREE.MeshStandardMaterial({
-      color: 0x5ee7ff, emissive: 0x5ee7ff, emissiveIntensity: 0.9, metalness: 0.8, roughness: 0.25
+    this.bandMat = new THREE.MeshToonMaterial({
+      gradientMap: game.textures.toon, color: 0x5ee7ff, emissive: 0x5ee7ff, emissiveIntensity: 1.1
     });
-    this.bandMatEnemy = new THREE.MeshStandardMaterial({
-      color: 0xff5a5a, emissive: 0xff3020, emissiveIntensity: 1.0, metalness: 0.6, roughness: 0.3
+    this.bandMatEnemy = new THREE.MeshToonMaterial({
+      gradientMap: game.textures.toon, color: 0xff5a5a, emissive: 0xff3020, emissiveIntensity: 1.2
     });
-    this.fuseMat = new THREE.MeshStandardMaterial({ color: 0x9a8060, roughness: 0.8 });
+    this.fuseMat = new THREE.MeshToonMaterial({
+      gradientMap: game.textures.toon, color: 0xa88c66
+    });
     this.ringMat = new THREE.MeshBasicMaterial({
       color: 0x5ee7ff, transparent: true, opacity: 0.35,
       blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
@@ -167,7 +169,7 @@ export class Bombs {
     bomb.cap = cap;
     bomb.fuseMesh = fuse;
     bomb.body = body;
-    bomb.disposables = [cap.geometry, fuse.geometry, highlight.material, spark.material, ringMat];
+    bomb.disposables = [cap.geometry, highlight.material, spark.material, ringMat];
   }
 
   kick(x, z, dir) {
@@ -255,7 +257,7 @@ export class Bombs {
       if (f.life <= 0) {
         this.game.scene.remove(f.group);
         f.sprites.forEach((s) => s.material.dispose());
-        f.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+        f.group.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
         this.fires.splice(this.fires.indexOf(f), 1);
         continue;
       }
@@ -281,7 +283,12 @@ export class Bombs {
     const idx = this.list.indexOf(bomb);
     if (idx >= 0) this.list.splice(idx, 1);
     this.game.scene.remove(bomb.mesh);
-    if (bomb.disposables) for (const d of bomb.disposables) d.dispose ? d.dispose() : d.dispose();
+    if (bomb.disposables) {
+      for (const d of bomb.disposables) {
+        try { if (d && d.dispose) d.dispose(); } catch (err) { /* already released */ }
+      }
+      bomb.disposables = null;
+    }
 
     const level = this.game.level;
     const cells = [];
@@ -373,26 +380,25 @@ export class Bombs {
   dispose() {
     for (const b of this.list) {
       this.game.scene.remove(b.mesh);
-      if (b.disposables) for (const d of b.disposables) if (d.dispose) d.dispose();
+      if (b.disposables) {
+        for (const d of b.disposables) {
+          try { if (d && d.dispose) d.dispose(); } catch (err) { /* already released */ }
+        }
+        b.disposables = null;
+      }
     }
     this.list.length = 0;
     for (const f of this.fires) {
       this.game.scene.remove(f.group);
       f.sprites.forEach((s) => s.material.dispose());
-      f.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+      f.group.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
     }
     this.fires.length = 0;
     this.pendingChains.length = 0;
-    this.geo.dispose();
-    this.fuseGeo.dispose();
-    this.bandGeo.dispose();
-    this.ringGeo.dispose();
-    this.bodyMat.dispose();
-    this.bodyMatEnemy.dispose();
-    this.bandMat.dispose();
-    this.bandMatEnemy.dispose();
-    this.fuseMat.dispose();
-    this.ringMat.dispose();
-    this.ringMatEnemy.dispose();
+    for (const d of [this.geo, this.fuseGeo, this.bandGeo, this.ringGeo,
+      this.bodyMat, this.bodyMatEnemy, this.bandMat, this.bandMatEnemy,
+      this.fuseMat, this.ringMat, this.ringMatEnemy]) {
+      try { if (d && d.dispose) d.dispose(); } catch (err) { /* already released */ }
+    }
   }
 }

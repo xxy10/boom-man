@@ -19,6 +19,7 @@ import { RNG, randomSeed, seedLabel } from './rng.js';
 import { rollUpgrades, applyUpgrade, UPGRADES } from './upgrades.js';
 import { pickModifiers } from './modifiers.js';
 import { addInkOutline } from './outline.js';
+import { GamepadManager } from './gamepad.js';
 
 // polyfill roundRect for the enemy health bar canvases
 if (!CanvasRenderingContext2D.prototype.roundRect) {
@@ -42,6 +43,30 @@ const DIR_KEYS = {
   KeyD: [1, 0], ArrowRight: [1, 0]
 };
 
+// Pulled back from the old 27/20 framing: bigger, maze-like floors need more
+// context, and slightly smaller props read better.
+const CAM_ISO_Y = 35;
+const CAM_ISO_BACK = 26;
+const CAM_TOP_Y = 48;
+
+// Detect software rasterizers (SwiftShader / Microsoft Basic Render Driver /
+// llvmpipe). Those machines can run the game, but post-processing, MSAA and
+// 2048px shadows make it unplayable, so switch to a lightweight profile.
+function detectGPU() {
+  try {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+    if (!gl) return { name: 'none', software: true };
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : '';
+    const lose = gl.getExtension('WEBGL_lose_context');
+    if (lose) lose.loseContext();
+    return { name, software: /swiftshader|basic render driver|llvmpipe|softpipe|software/i.test(name) };
+  } catch (err) {
+    return { name: 'unknown', software: true };
+  }
+}
+
 const VignetteShader = {
   uniforms: {
     tDiffuse: { value: null },
@@ -61,14 +86,29 @@ const VignetteShader = {
     void main() {
       vec2 uv = vUv;
       vec2 d = uv - 0.5;
-      float ca = length(d) * 0.0028;
+      float ca = length(d) * 0.0026;
       vec3 col;
       col.r = texture2D(tDiffuse, uv + d * ca).r;
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - d * ca).b;
-      float vig = smoothstep(0.92, 0.34, length(d * vec2(1.06, 0.96)));
-      col *= mix(0.68, 1.0, vig);
-      col += (rand(uv * uRes + fract(uTime) * 137.0) - 0.5) * 0.016;
+
+      // ink edges from luminance contrast — the cartoon outline
+      vec2 px = 1.35 / uRes;
+      float lC = dot(col, vec3(0.299, 0.587, 0.114));
+      float lR = dot(texture2D(tDiffuse, uv + vec2(px.x, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
+      float lL = dot(texture2D(tDiffuse, uv - vec2(px.x, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
+      float lU = dot(texture2D(tDiffuse, uv + vec2(0.0, px.y)).rgb, vec3(0.299, 0.587, 0.114));
+      float lD = dot(texture2D(tDiffuse, uv - vec2(0.0, px.y)).rgb, vec3(0.299, 0.587, 0.114));
+      float edge = smoothstep(0.07, 0.28, abs(lR - lL) + abs(lU - lD));
+      col *= 1.0 - edge * 0.38;
+
+      // punchy comic saturation
+      float grey = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(vec3(grey), col, 1.14);
+
+      float vig = smoothstep(0.95, 0.36, length(d * vec2(1.05, 0.96)));
+      col *= mix(0.72, 1.0, vig);
+      col += (rand(uv * uRes + fract(uTime) * 137.0) - 0.5) * 0.01;
       gl_FragColor = vec4(col, 1.0);
     }
   `
@@ -77,20 +117,26 @@ const VignetteShader = {
 class Game {
   constructor() {
     this.canvas = document.getElementById('game');
+    // Packaged QA runs use ?render=0 to exercise game logic without paying the
+    // software-rasterizer cost; normal web/desktop launches always render.
+    this.noRender = new URLSearchParams(location.search).get('render') === '0';
+    this.gpu = detectGPU();
+    this.softwareGPU = this.gpu.software;
+    this.maxPixelRatio = this.softwareGPU ? 0.72 : 1.7;
     this.renderer = new THREE.WebGLRenderer({
-      canvas: this.canvas, antialias: true, powerPreference: 'high-performance'
+      canvas: this.canvas, antialias: !this.softwareGPU, powerPreference: 'high-performance'
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.maxPixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !this.softwareGPU;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.18;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x060d0a);
-    this.scene.fog = new THREE.Fog(0x0a1410, 45, 110);
+    this.scene.fog = new THREE.Fog(0x0a1410, 55, 140);
     this.camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 200);
     this.camera.position.set(0, 30, 22);
 
@@ -112,6 +158,9 @@ class Game {
     this.scene.add(this.sun.target);
     this.ambient = new THREE.AmbientLight(0x334455, 0.25);
     this.scene.add(this.ambient);
+    this.fill = new THREE.DirectionalLight(0x5ee7ff, 0.35);
+    this.fill.position.set(-26, 20, -22);
+    this.scene.add(this.fill);
 
     this.textures = createTextures(this.renderer);
     this.audio = new AudioEngine();
@@ -123,6 +172,7 @@ class Game {
       new THREE.Vector2(window.innerWidth, window.innerHeight), 0.5, 0.6, 0.85
     );
     this.outputPass = new OutputPass();
+    this.bloom.enabled = !this.softwareGPU;
     this.vignette = new ShaderPass(VignetteShader);
     this.vignette.renderToScreen = true;
     this.vignette.uniforms.uRes.value.set(window.innerWidth, window.innerHeight);
@@ -152,6 +202,10 @@ class Game {
     this.lastThemeIdx = -1;
     this.enemies = [];
     this.projectiles = [];
+    this.enemyWaves = [];
+    this.waveIndex = -1;
+    this.wavePending = 0;
+    this.enemyTotal = 0;
     this.bombs = null;
     this.pickups = null;
     this.player = null;
@@ -185,12 +239,26 @@ class Game {
     this._lastBreakSfx = 0;
     this.lootRng = new RNG(this.seed ^ 0x5bd1e995);
     this.showcaseAngle = 0;
+    this.floorToken = 0;
 
-    this.input = { keys: new Set(), dir: { x: 0, z: 0 }, order: [] };
+    this.input = { keys: new Set(), dir: { x: 0, z: 0 }, padDir: { x: 0, z: 0 }, order: [] };
+    this.gamepad = new GamepadManager(this);
     this.bindInput();
     this.onResize = () => this.resize();
     window.addEventListener('resize', this.onResize);
-    this.buildShowcase();
+    // A failed showcase must never take the whole boot down: the menu UI is already
+    // bound, so retry once and keep the title usable.
+    try {
+      this.buildShowcase();
+    } catch (err) {
+      console.warn('showcase build failed, retrying', err);
+      try {
+        this.buildShowcase();
+      } catch (err2) {
+        console.error('showcase build failed twice', err2);
+        this.ui.toast('场景加载失败 · 请刷新页面', 'red', 6000);
+      }
+    }
     this.clock = new THREE.Clock();
     this.animate = this.animate.bind(this);
     requestAnimationFrame(this.animate);
@@ -238,6 +306,8 @@ class Game {
       } else if (code === 'KeyM') {
         const muted = this.audio.toggleMute();
         this.ui.refreshMute(muted);
+      } else if (code === 'F11') {
+        this.toggleDesktopFullscreen();
       } else if (code === 'KeyR') {
         if (this.state === 'upgrade') this.rerollUpgrade();
         else if (this.state === 'gameover') this.startRun();
@@ -299,6 +369,16 @@ class Game {
     this.clickMarkerRing = ring;
     this.clickMarkerDot = dot;
     return group;
+  }
+
+  toggleDesktopFullscreen() {
+    const tauri = window.__TAURI_INTERNALS__;
+    if (tauri && typeof tauri.invoke === 'function') {
+      tauri.invoke('toggle_fullscreen').catch(() => {});
+      return;
+    }
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else document.documentElement.requestFullscreen?.().catch(() => {});
   }
 
   toggleView() {
@@ -498,6 +578,8 @@ class Game {
   getMoveDir() {
     const kd = this.input.dir;
     if (kd.x !== 0 || kd.z !== 0) return kd;
+    const pd = this.input.padDir;
+    if (pd && (pd.x !== 0 || pd.z !== 0)) return pd;
     return this.nextPathDir() || { x: 0, z: 0 };
   }
 
@@ -506,7 +588,11 @@ class Game {
     this.disposeWorld();
     this.clearClickPath();
     this.floorMods = [];
+    this.enemyWaves = [];
+    this.waveIndex = -1;
+    this.wavePending = 0;
     this.ui.setMods([]);
+    this.ui.setWave(0, 0);
     const theme = THEMES[Math.floor(Math.random() * THEMES.length)];
     this.theme = theme;
     this.applyTheme(theme);
@@ -519,26 +605,31 @@ class Game {
     this.pickups = null;
     this.bombs = null;
     this.showcaseAngle = Math.random() * Math.PI * 2;
-    this.scene.fog = new THREE.Fog(theme.fog, 30, 95);
+    this.scene.fog = new THREE.Fog(theme.fog, 50, 142);
+    this.camera.up.set(0, 1, 0);
     this.camera.position.set(Math.cos(this.showcaseAngle) * 30, 26, Math.sin(this.showcaseAngle) * 30);
     this.camera.lookAt(0, 1, 0);
   }
 
   applyTheme(theme) {
     this.scene.background.setHex(theme.bg);
-    this.scene.fog = new THREE.Fog(theme.fog, 42, 105);
+    this.scene.fog = new THREE.Fog(theme.fog, 58, 150);
     this.hemi.color.setHex(theme.hemiSky);
     this.hemi.groundColor.setHex(theme.hemiGround);
-    this.hemi.intensity = theme.hemiInt;
+    this.hemi.intensity = theme.hemiInt * 0.82;
     this.sun.color.setHex(theme.sunColor);
-    this.sun.intensity = theme.sunInt;
-    this.ambient.color.setHex(theme.fog);
+    this.sun.intensity = theme.sunInt * 1.06;
+    this.ambient.color.setHex(0x2a3140);
+    this.ambient.intensity = 0.2;
+    this.fill.color.setHex(theme.accent2);
+    this.fill.intensity = 0.3;
     this.fx.setTheme(theme);
     this.ui.el.lowhp.style.boxShadow = '';
   }
 
   startRun() {
     this.audio.ensure();
+    this.floorToken++;
     this.ui.showLoading(false);
     this.disposeWorld();
     if (this.player) { this.player.dispose(); this.player = null; }
@@ -554,6 +645,7 @@ class Game {
     this.stats = { bombsUsed: 0, blocks: 0, enemyBombs: 0 };
     this.portalReadyAt = 0;
     this.ui.setMods([]);
+    this.ui.setWave(0, 0);
     this.clearClickPath();
     this.camPan.set(0, 0, 0);
     this.ui.hideGameOver();
@@ -569,10 +661,11 @@ class Game {
     this.state = 'playing';
     this.startFloor(1, { first: true });
     this.audio.startMusic();
-    this.ui.toast('WASD 移动 · SPACE 放置炸弹 · 清空敌人开启传送门', 'cyan', 4200);
+    this.ui.toast('WASD 移动 · SPACE 放置炸弹 · 清空所有波次开启传送门', 'cyan', 4200);
   }
 
   toTitle() {
+    this.floorToken++;
     this.state = 'title';
     this.audio.stopMusic();
     if (this.player) { this.player.dispose(); this.player = null; }
@@ -624,9 +717,13 @@ class Game {
     this.enemies = [];
     this.projectiles = [];
     this.boss = null;
+    this.enemyWaves = this.buildEnemyWaves(this.level.enemySpawns);
+    this.waveIndex = -1;
+    this.wavePending = 0;
+    this.enemyTotal = this.enemyWaves.reduce((sum, wave) => sum + wave.length, 0);
 
     // sun shadow frustum covers this floor
-    const span = Math.max(this.level.cols, this.level.rows) * CELL * 0.62 + 10;
+    const span = Math.min(76, Math.max(this.level.cols, this.level.rows) * CELL * 0.62 + 10);
     this.sun.position.set(span * 0.6, span * 1.15, span * 0.45);
     const cam = this.sun.shadow.camera;
     cam.left = -span; cam.right = span; cam.top = span; cam.bottom = -span;
@@ -637,9 +734,7 @@ class Game {
     this.player.spawnAt(this.level.spawn, this.level.spawnW);
     this.player.onFloorStart(true);
 
-    for (const s of this.level.enemySpawns) {
-      this.spawnEnemyAt(s.type, { x: s.x, z: s.z }, { elite: s.elite, instant: false });
-    }
+    this.spawnNextWave(true);
     if (this.isBossFloor) {
       this.boss = new Boss(this, this.level.bossSpawn);
       this.enemies.push(this.boss);
@@ -653,10 +748,10 @@ class Game {
     }
 
     this.navDist = this.level.bfsFrom(this.player.cell.x, this.player.cell.z);
-    this.ui.setFloor(n, this.theme, this.aliveEnemies());
+    this.ui.setFloor(n, this.theme, this.remainingEnemies());
     this.ui.setMods(this.floorMods);
     this.ui.updateHud();
-    this.ui.updateEnemies(this.aliveEnemies());
+    this.ui.updateEnemies(this.remainingEnemies());
     this.ui.floorBanner(n, this.theme);
     this.floorPopT = 2.6;
     this.ui.el.lowhp.classList.remove('on');
@@ -673,8 +768,8 @@ class Game {
     this.camera.up.set(0, 1 - this.viewT, -this.viewT).normalize();
     this.camera.position.set(
       target.x,
-      this.viewMode === 'top' ? 37 : 27,
-      target.z + (this.viewMode === 'top' ? 0.02 : 20)
+      this.viewMode === 'top' ? this.topCameraHeight() : CAM_ISO_Y,
+      target.z + (this.viewMode === 'top' ? 0.02 : CAM_ISO_BACK)
     );
     this.camera.lookAt(this.camLook);
     this.fx.trauma = 0;
@@ -686,20 +781,38 @@ class Game {
   }
 
   disposeWorld() {
-    if (this.bombs) { this.bombs.dispose(); this.bombs = null; }
-    if (this.pickups) { this.pickups.dispose(); this.pickups = null; }
-    for (const e of this.enemies) {
-      try { e.dispose(); } catch (err) { /* noop */ }
-    }
+    // Detach the old owners first so a partially failed dispose can never leave the
+    // game pointing at a half-destroyed world.
+    const bombs = this.bombs;
+    this.bombs = null;
+    if (bombs) { try { bombs.dispose(); } catch (err) { console.warn('bombs dispose', err); } }
+
+    const pickups = this.pickups;
+    this.pickups = null;
+    if (pickups) { try { pickups.dispose(); } catch (err) { console.warn('pickups dispose', err); } }
+
+    const enemies = this.enemies;
     this.enemies = [];
-    for (const p of this.projectiles) {
-      this.scene.remove(p.group);
-      p.core.geometry.dispose();
-      p.core.material.dispose();
-      p.glow.material.dispose();
+    for (const e of enemies) {
+      try { e.dispose(); } catch (err) { console.warn('enemy dispose', err); }
     }
+
+    const projectiles = this.projectiles;
     this.projectiles = [];
-    if (this.level) { this.level.dispose(); this.level = null; }
+    for (const p of projectiles) {
+      try {
+        if (p.group) this.scene.remove(p.group);
+        if (p.core) {
+          if (p.core.geometry) p.core.geometry.dispose();
+          if (p.core.material) p.core.material.dispose();
+        }
+        if (p.glow && p.glow.material) p.glow.material.dispose();
+      } catch (err) { console.warn('projectile dispose', err); }
+    }
+
+    const level = this.level;
+    this.level = null;
+    if (level) { try { level.dispose(); } catch (err) { console.warn('level dispose', err); } }
     this.boss = null;
   }
 
@@ -707,18 +820,128 @@ class Game {
     return this.enemies.filter((e) => !e.dead).length;
   }
 
+  remainingEnemies() {
+    let n = this.aliveEnemies();
+    if (this.enemyWaves) {
+      for (let i = this.waveIndex + 1; i < this.enemyWaves.length; i++) n += this.enemyWaves[i].length;
+    }
+    return n;
+  }
+
+  // Split the floor's spawn list into 1-3 escalating waves. Boss floors stay a
+  // single wave so the boss fight keeps its own pacing.
+  buildEnemyWaves(spawns) {
+    const list = spawns.slice();
+    if (this.isBossFloor || list.length <= 1) return [list];
+    const rng = new RNG(this.seed).fork('waves-' + this.floor);
+    let count = 1;
+    if (rng.chance(this.floor >= 5 ? 0.8 : this.floor >= 2 ? 0.55 : 0.35)) count++;
+    if (this.floor >= 4 && rng.chance(this.floor >= 8 ? 0.65 : 0.35)) count++;
+    // Keep huge late-game floors from dumping 30+ enemies in a single instant.
+    if (list.length >= 14) count = Math.max(count, 2);
+    if (list.length >= 30) count = Math.max(count, 3);
+    count = Math.min(3, count, list.length);
+
+    const weights = count === 1 ? [1] : count === 2 ? [0.6, 0.4] : [0.45, 0.3, 0.25];
+    const waves = [];
+    const total = list.length;
+    let left = total;
+    for (let i = 0; i < count; i++) {
+      const wavesLeft = count - i - 1;
+      const want = Math.max(1, Math.round(total * weights[i]));
+      const take = Math.max(1, Math.min(left - wavesLeft, want));
+      waves.push(list.splice(0, take));
+      left -= take;
+    }
+    if (list.length) waves[waves.length - 1].push(...list);
+    return waves;
+  }
+
+  findWaveSpawn(preferred, rng) {
+    const level = this.level;
+    if (!level || !this.player) return preferred;
+    const p = this.player.cell;
+    const minFromPlayer = 5;
+    const open = (x, z) => {
+      if (!level.isWalkable(x, z) || level.isHazard(x, z) || level.isVoid(x, z)) return false;
+      if (this.bombs && this.bombs.bombAt(x, z)) return false;
+      if (x === p.x && Math.abs(z - p.z) < 2) return false;
+      if (z === p.z && Math.abs(x - p.x) < 2) return false;
+      if (Math.abs(x - p.x) + Math.abs(z - p.z) < minFromPlayer) return false;
+      for (const e of this.enemies) {
+        if (!e.dead && e.cell.x === x && e.cell.z === z) return false;
+      }
+      return true;
+    };
+    for (let r = 0; r <= 6; r++) {
+      const ring = [];
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          const x = preferred.x + dx, z = preferred.z + dz;
+          if (open(x, z)) ring.push({ x, z });
+        }
+      }
+      if (ring.length) return ring[rng.int(0, ring.length - 1)];
+    }
+    // Late fallback: any far cell on the floor.
+    const far = [];
+    for (let z = 1; z < level.rows - 1; z++) {
+      for (let x = 1; x < level.cols - 1; x++) {
+        if (open(x, z)) far.push({ x, z });
+      }
+    }
+    if (far.length) return far[rng.int(0, far.length - 1)];
+    return preferred;
+  }
+
+  spawnNextWave(first = false) {
+    if (!this.enemyWaves || this.waveIndex >= this.enemyWaves.length - 1) return 0;
+    let spawned = 0;
+    let guard = 0;
+    while (spawned === 0 && this.waveIndex < this.enemyWaves.length - 1 && guard++ < 3) {
+      this.waveIndex++;
+      const wave = this.enemyWaves[this.waveIndex] || [];
+      const rng = new RNG(this.seed).fork(`wavespawn-${this.floor}-${this.waveIndex}`);
+      for (const s of wave) {
+        const cell = this.findWaveSpawn(s, rng);
+        const e = this.spawnEnemyAt(s.type, cell, { elite: s.elite, instant: false });
+        if (e) spawned++;
+      }
+    }
+    this.wavePending = 0;
+    this.ui.setWave(this.waveIndex + 1, this.enemyWaves.length);
+    this.ui.updateEnemies(this.remainingEnemies());
+    if (this.enemyWaves.length > 1) {
+      if (first) {
+        this.ui.toast(`第 1/${this.enemyWaves.length} 波 · 清空后仍有增援`, 'cyan', 2600);
+      } else if (spawned > 0) {
+        this.audio.play('charge');
+        this.fx.shake(0.12);
+        this.ui.toast(`第 ${this.waveIndex + 1}/${this.enemyWaves.length} 波 · ${spawned} 只敌人出现`, 'red', 2400);
+      }
+    }
+    return spawned;
+  }
+
   // ═════════════════════════════ spawn helpers ═════════════════════════════
   spawnEnemyAt(type, cell, opts = {}) {
     const Map_ = { slime: Slime, wisp: Wisp, eye: Eye, brute: Brute, bomber: Bomber };
     const Cls = Map_[type];
     if (!Cls) return null;
-    // find a free nearby cell if occupied
+    // find a free nearby cell if the target is occupied or unsafe
     let target = { ...cell };
-    if (!this.level.isWalkable(target.x, target.z)) {
+    const safe = (x, z) => {
+      if (!this.level.isWalkable(x, z) || this.level.isHazard(x, z)) return false;
+      if (this.bombs && this.bombs.bombAt(x, z)) return false;
+      if (this.player && this.player.cell.x === x && this.player.cell.z === z) return false;
+      return true;
+    };
+    if (!safe(target.x, target.z)) {
       outer: for (let r = 1; r <= 3; r++) {
         for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
           const x = cell.x + dx, z = cell.z + dz;
-          if (this.level.isWalkable(x, z) && !this.bombs.bombAt(x, z)) { target = { x, z }; break outer; }
+          if (safe(x, z)) { target = { x, z }; break outer; }
         }
       }
     }
@@ -764,6 +987,7 @@ class Game {
       p.placeSquash();
       p.placeCooldown = 0.14;
       this.audio.play('place', { pan: this.panFor(p.pos) });
+      this.rumble(0.16, 60);
       this.ui.updateHud();
       if (p.stats.remote) this.ui.toast('遥控炸弹已布置 · 按 E 引爆', 'cyan', 1800);
     } else {
@@ -869,7 +1093,7 @@ class Game {
     this.audio.play('enemyDie', { pan: this.panFor(enemy.pos) });
     this.dropLoot(enemy);
     this.ui.updateHud();
-    this.ui.updateEnemies(this.aliveEnemies());
+    this.ui.updateEnemies(this.remainingEnemies());
   }
 
   dropLoot(enemy) {
@@ -936,7 +1160,7 @@ class Game {
       const c = rng.pick(spots);
       this.pickups.spawn(c, k, { scatter: 0.9 });
     }
-    this.ui.updateEnemies(this.aliveEnemies());
+    this.ui.updateEnemies(this.remainingEnemies());
     this.ui.toast('首领已被击败！', 'gold', 3000);
     this.openPortal();
   }
@@ -985,6 +1209,7 @@ class Game {
   openPortal() {
     if (!this.level || this.level.portalActive) return;
     this.level.setPortalActive(true);
+    this.ui.setWave(0, 0);
     this.fx.portalBurst(this.level.portalW, this.theme.accent2);
     this.audio.play('portal');
     this.shakeIfNear(this.level.portalW, 0.35);
@@ -995,13 +1220,20 @@ class Game {
   shakeIfNear(pos, amount) {
     if (!this.player) return;
     const d = this.player.pos.distanceTo(pos);
-    this.fx.shake(amount * Math.max(0, 1 - d / 30));
+    const k = Math.max(0, 1 - d / 30);
+    this.fx.shake(amount * k);
+    if (k > 0.12 && amount >= 0.1) this.rumble(Math.min(0.9, amount * k * 1.5), Math.round(70 + amount * 150));
+  }
+
+  rumble(strength = 0.35, ms = 100) {
+    if (this.gamepad) this.gamepad.rumble(strength, ms);
   }
 
   completeFloor() {
     if (this.state !== 'playing') return;
     this.state = 'upgrade';
     this.upgradeMode = 'floor';
+    this.clearClickPath();
     this.audio.play('levelClear');
     this.fx.shake(0.2);
     this.openUpgradeScreen('floor');
@@ -1074,10 +1306,27 @@ class Game {
   advanceFloor() {
     this.state = 'transition';
     this.ui.fade(true);
+    const token = ++this.floorToken;
+    const nextFloor = this.floor + 1;
     setTimeout(() => {
-      if (this.state === 'title') return;
-      this.startFloor(this.floor + 1);
-      setTimeout(() => this.ui.fade(false), 180);
+      if (token !== this.floorToken) return;
+      if (this.state === 'title' || this.state === 'gameover') return;
+      try {
+        this.startFloor(nextFloor);
+      } catch (err) {
+        console.error('floor transition failed', err);
+        // A single retry with a clean world handles any leftover half-disposed state.
+        try {
+          this.startFloor(nextFloor);
+        } catch (err2) {
+          console.error('floor transition retry failed', err2);
+          this.ui.fade(false);
+          this.ui.toast('楼层加载失败，已返回标题', 'red', 4200);
+          this.toTitle();
+          return;
+        }
+      }
+      if (token === this.floorToken) setTimeout(() => this.ui.fade(false), 180);
     }, 460);
   }
 
@@ -1087,6 +1336,7 @@ class Game {
     this.clearClickPath();
     this.deathT = 1.6;
     this.fx.shake(0.9);
+    this.rumble(1, 380);
     this.fx.explosionCell(this.player.pos, 0xff4d5a, true);
     this.audio.play('hurt');
     this.audio.play('gameover');
@@ -1146,6 +1396,7 @@ class Game {
 
   // ═════════════════════════════ update ═════════════════════════════
   update(dt, time) {
+    this.gamepad.update(dt);
     this.fx.update(dt, time);
     this.vignette.uniforms.uTime.value = time;
     this.updateClickMarker(dt, time);
@@ -1232,11 +1483,22 @@ class Game {
       }
     }
 
-    // floor clear
+    // floor clear / wave pacing
+    if (this.wavePending > 0) {
+      this.wavePending -= dt;
+      if (this.wavePending <= 0) this.spawnNextWave(false);
+    }
     this.checkTimer -= dt;
     if (this.checkTimer <= 0) {
       this.checkTimer = 0.3;
-      const cleared = this.isBossFloor ? (this.boss && this.boss.dead) : this.aliveEnemies() === 0;
+      const anyAlive = this.aliveEnemies() > 0;
+      const wavesLeft = !!this.enemyWaves && this.waveIndex < this.enemyWaves.length - 1;
+      if (!anyAlive && wavesLeft && this.wavePending <= 0) {
+        this.wavePending = 1.1;
+        this.ui.toast('下一波敌人正在逼近…', 'red', 1400);
+        this.audio.play('charge');
+      }
+      const cleared = this.isBossFloor ? (this.boss && this.boss.dead) : (!anyAlive && !wavesLeft);
       if (cleared && this.level && !this.level.portalActive) this.openPortal();
       // safe portal entry (in case portal opens underfoot)
       if (this.level && this.level.portalActive && this.runTime >= this.portalReadyAt &&
@@ -1245,7 +1507,7 @@ class Game {
       }
     }
 
-    this.ui.updateEnemies(this.aliveEnemies());
+    this.ui.updateEnemies(this.remainingEnemies());
     this.ui.updateTimer(this.runTime);
     this.ui.updateHud();
     this.updateMinimapGuard(time);
@@ -1270,11 +1532,27 @@ class Game {
     if (this.ui && this.level && this.player) this.ui.drawMinimap(time);
   }
 
+  topCameraHeight() {
+    if (!this.level) return CAM_TOP_Y;
+    // Show most of the floor from above while keeping the characters legible.
+    const rows = Math.min(30, this.level.rows);
+    const y = (rows * CELL * 0.5) / Math.tan((this.camera.fov * Math.PI) / 360);
+    return Math.max(CAM_TOP_Y, Math.min(82, y));
+  }
+
   updateCamera(dt, time) {
     if (!this.player) return;
     const targetT = this.viewMode === 'top' ? 1 : 0;
     this.viewT += (targetT - this.viewT) * (1 - Math.exp(-dt * 7));
     const ease = this.viewT * this.viewT * (3 - 2 * this.viewT);
+
+    // Fog recedes with the top-down camera, otherwise a high overview turns into soup.
+    if (this.scene.fog && this.scene.fog.isFog) {
+      const topH = this.topCameraHeight();
+      const nearTop = Math.max(52, topH + 3);
+      this.scene.fog.near = 58 + (nearTop - 58) * ease;
+      this.scene.fog.far = 150 + (nearTop + 108 - 150) * ease;
+    }
 
     // recenter the dragged viewport while the player moves
     if (!this.dragging && (this.player.moving || this.clickPath.length)) {
@@ -1292,7 +1570,7 @@ class Game {
     const look = this.player.pos.clone();
     look.y = 0.6 * (1 - ease) + 0.25 * ease;
     look.x += this.camPan.x;
-    look.z += this.camPan.z;
+    look.z += this.camPan.z - 2.2 * (1 - ease);
     const f = this.player.facing;
     look.x += f.x * 0.9 * (1 - ease);
     look.z += f.z * 0.9 * (1 - ease);
@@ -1300,12 +1578,12 @@ class Game {
 
     const shake = this.fx.getShakeOffset(time);
     const isoX = this.camLook.x + shake.x;
-    const isoY = 27 + shake.y;
-    const isoZ = this.camLook.z + 20 + shake.z;
-    const topY = 37 + shake.y;
+    const isoY = CAM_ISO_Y + shake.y;
+    const isoZ = this.camLook.z + CAM_ISO_BACK + shake.z;
+    const topY = this.topCameraHeight() + shake.y;
     const px = isoX;
     const py = isoY + (topY - isoY) * ease;
-    const pz = isoZ + (0.02 - 20) * ease + shake.z * 0.2;
+    const pz = isoZ + (0.02 - CAM_ISO_BACK) * ease + shake.z * 0.2;
     this.camera.position.lerp(
       new THREE.Vector3(px, py, pz),
       1 - Math.exp(-dt * (6.5 + ease * 6))
@@ -1335,14 +1613,14 @@ class Game {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const time = this.clock.elapsedTime;
     this.update(dt, time);
-    this.composer.render();
+    if (!this.noRender) this.composer.render();
   }
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.maxPixelRatio));
     this.renderer.setSize(w, h);
     this.composer.setSize(w, h);
     this.bloom.setSize(w, h);
@@ -1358,4 +1636,6 @@ class Game {
   }
 }
 
-new Game();
+const game = new Game();
+// Exposed for automated QA and the desktop wrapper's diagnostics.
+window.__blastbound = game;

@@ -12,6 +12,13 @@ export const VOID = 3;
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
+function mergeParts(parts) {
+  const list = parts.map((g) => (g.index ? g.toNonIndexed() : g));
+  const merged = mergeGeometries(list, false);
+  for (const g of list) g.dispose();
+  return merged;
+}
+
 export class Level {
   constructor(scene, textures, theme) {
     this.scene = scene;
@@ -95,10 +102,10 @@ export class Level {
     const boss = !!opts.boss;
     this.isBoss = boss;
     // arenas grow with depth; shape is carved irregular afterwards
-    const growCols = boss ? 25 + 2 * Math.floor((floor - 1) / 5) : 19 + Math.round((floor - 1) * 1.15);
-    const growRows = boss ? 19 + 2 * Math.floor((floor - 1) / 5) : 15 + Math.round((floor - 1) * 0.72);
-    const cols = Math.max(19, Math.min(43, growCols + (boss ? 0 : rng.int(-2, 2))));
-    const rows = Math.max(15, Math.min(33, growRows + (boss ? 0 : rng.int(-2, 2))));
+    const growCols = boss ? 31 + 2 * Math.floor((floor - 1) / 5) : 25 + Math.round((floor - 1) * 1.7);
+    const growRows = boss ? 23 + 2 * Math.floor((floor - 1) / 5) : 19 + Math.round((floor - 1) * 1.2);
+    const cols = Math.max(25, Math.min(61, growCols + (boss ? 0 : rng.int(-2, 2))));
+    const rows = Math.max(19, Math.min(45, growRows + (boss ? 0 : rng.int(-2, 2))));
     this.cols = cols;
     this.rows = rows;
     this.grid = new Uint8Array(cols * rows);
@@ -196,7 +203,14 @@ export class Level {
       }
     }
     rng.shuffle(candidateBlocks);
-    const pools = { heart: 2, bomb: 3, blast: 3, speed: 2, relic: 1 + (floor > 4 ? 1 : 0) };
+    const lootScale = Math.max(1, Math.round((cols * rows) / 700));
+    const pools = {
+      heart: 2 + Math.floor(lootScale / 2),
+      bomb: 3 + lootScale,
+      blast: 3 + lootScale,
+      speed: 2 + Math.round(lootScale * 0.8),
+      relic: 1 + (floor > 4 ? 1 : 0) + (cols >= 40 ? 1 : 0)
+    };
     for (const cell of candidateBlocks) {
       if (rng.chance(0.02) && pools.relic > 0) {
         pools.relic--;
@@ -226,16 +240,20 @@ export class Level {
       }
     }
     rng.shuffle(floorCells);
-    const freeCoins = rng.int(3, 6);
+    const freeCoins = rng.int(3, 6) + Math.floor(cols / 22);
     for (let k = 0; k < freeCoins && k < floorCells.length; k++) {
       this.freePickups.push({ ...floorCells[k], type: 'coin', value: rng.int(1, 2) });
     }
-    if (floorCells.length > 3 && rng.chance(0.5)) {
+    const extraDrops = 1 + (cols >= 42 ? 1 : 0);
+    for (let e = 0; e < extraDrops; e++) {
+      const idx = freeCoins + e;
+      if (idx >= floorCells.length) break;
+      if (!rng.chance(e === 0 ? 0.65 : 0.5)) continue;
       const t = rng.weighted([
         { type: 'bomb', weight: 3 }, { type: 'blast', weight: 3 },
         { type: 'speed', weight: 2 }, { type: 'heart', weight: 1 }
       ]);
-      this.freePickups.push({ ...floorCells[freeCoins], type: t.type });
+      this.freePickups.push({ ...floorCells[idx], type: t.type });
     }
 
     // ── enemy spawn cells ──
@@ -243,18 +261,19 @@ export class Level {
     for (let z = 1; z < rows - 1; z++) {
       for (let x = 1; x < cols - 1; x++) {
         const d = dist[this.idx(x, z)];
-        if (d >= 5 && this.cellAt(x, z) === FLOOR && !this.isHazard(x, z)) candidates.push({ x, z, d });
+        if (d >= 4 && this.cellAt(x, z) === FLOOR && !this.isHazard(x, z)) candidates.push({ x, z, d });
       }
     }
     rng.shuffle(candidates);
     this.enemySpawns = [];
+    const areaBonus = Math.floor((cols * rows) / 320);
     const count = Math.max(1, Math.round(
-      (boss ? Math.min(3 + Math.floor(floor / 4), 7) : Math.min(Math.ceil(4 + floor * 1.6), 24)) *
+      (boss ? Math.min(5 + Math.floor(floor / 5), 9) : Math.min(Math.ceil(5 + floor * 1.9 + areaBonus), 40)) *
       (opts.enemyCountMult || 1)
     ));
     const usedSpawns = [];
     const validSpawn = (c, minDist) => {
-      if (Math.abs(c.x - this.spawn.x) + Math.abs(c.z - this.spawn.z) < 6) return false;
+      if (Math.abs(c.x - this.spawn.x) + Math.abs(c.z - this.spawn.z) < 5) return false;
       if (Math.abs(c.x - this.portalCell.x) + Math.abs(c.z - this.portalCell.z) < 2) return false;
       for (const s of usedSpawns) {
         if (Math.abs(s.x - c.x) + Math.abs(s.z - c.z) < minDist) return false;
@@ -263,7 +282,7 @@ export class Level {
     };
     for (let k = 0; k < count; k++) {
       let c = null;
-      for (const minDist of [5, 3, 2, 1]) {
+      for (const minDist of [4, 3, 2, 1]) {
         c = candidates.find((cand) => !usedSpawns.includes(cand) && validSpawn(cand, minDist)) || null;
         if (c) break;
       }
@@ -287,17 +306,30 @@ export class Level {
     this._decorate(rng);
     this._buildMeshes(rng);
     this._buildPortal();
+    this._sweepInvalidObjects();
 
     this.spawnW = this.cellToWorld(this.spawn.x, this.spawn.z);
     this.portalW = this.cellToWorld(this.portalCell.x, this.portalCell.z);
     return this;
   }
 
+  // Last line of defence: a single mesh with a missing geometry/material can throw
+  // inside the renderer every frame and freeze the canvas. Drop those meshes instead.
+  _sweepInvalidObjects() {
+    const bad = [];
+    this.group.traverse((o) => {
+      if (!o.isMesh) return;
+      if (!o.geometry || !o.material) bad.push(o);
+    });
+    for (const o of bad) if (o.parent) o.parent.remove(o);
+    if (bad.length) console.warn('[level] dropped ' + bad.length + ' invalid mesh(es)');
+  }
+
   _addStructures(rng) {
     const { cols, rows } = this;
     if (!this.rooms.length) return;
     let barrelCount = 0;
-    const maxBarrels = Math.min(14, 4 + Math.floor(this.floor * 0.8));
+    const maxBarrels = Math.min(26, 6 + Math.floor(this.floor * 1.1) + Math.ceil(this.rooms.length * 0.35));
     const setWall = (x, z, cx, cz) => {
       if (x <= 1 || z <= 1 || x >= cols - 2 || z >= rows - 2) return false;
       if (Math.abs(x - cx) < 2 && Math.abs(z - cz) < 2) return false;
@@ -316,7 +348,7 @@ export class Level {
       const cx = Math.floor(room.x + room.w / 2);
       const cz = Math.floor(room.y + room.h / 2);
       const area = room.w * room.h;
-      const formations = this.isBoss ? 1 : Math.max(1, Math.min(4, Math.floor(area / 38)));
+      const formations = this.isBoss ? 2 : Math.max(0, Math.min(6, Math.round(area / 42)));
       for (let f = 0; f < formations; f++) {
         const type = rng.weighted([
           { type: 'line', weight: 3 }, { type: 'L', weight: 3 }, { type: 'block', weight: 2 },
@@ -347,7 +379,7 @@ export class Level {
         }
       }
       // explosive barrels tucked against walls
-      const barrelTries = rng.int(0, 2);
+      const barrelTries = rng.int(1, 3);
       for (let b = 0; b < barrelTries && barrelCount < maxBarrels; b++) {
         for (let attempt = 0; attempt < 8; attempt++) {
           const x = rng.int(room.x + 1, room.x + room.w - 2);
@@ -380,7 +412,7 @@ export class Level {
     for (let z = 1; z < rows - 1; z++) {
       for (let x = 1; x < cols - 1; x++) {
         if (this.grid[this.idx(x, z)] !== BLOCK || this.barrels.has(this.idx(x, z))) continue;
-        if (rng.chance(0.16)) seeds.push([x, z]);
+        if (rng.chance(0.21)) seeds.push([x, z]);
       }
     }
     for (const [x, z] of seeds) {
@@ -558,7 +590,7 @@ export class Level {
 
   _placePits(rng) {
     const { cols, rows } = this;
-    const target = Math.min(14, 2 + Math.floor(this.floor * 0.75));
+    const target = Math.min(28, 4 + Math.floor(this.floor * 1.4) + Math.ceil(this.rooms.length * 0.3));
     const candidates = [];
     for (let z = 2; z < rows - 2; z++) {
       for (let x = 2; x < cols - 2; x++) {
@@ -672,17 +704,19 @@ export class Level {
         split({ x: node.x, y: node.y + cut, w: node.w, h: node.h - cut }, depth - 1);
       }
     };
-    split({ x: 1, y: 1, w: cols - 2, h: rows - 2 }, 4);
+    split({ x: 1, y: 1, w: cols - 2, h: rows - 2 }, cols >= 46 || rows >= 34 ? 5 : 4);
 
-    // inset leaves into rooms, carve
+    // inset leaves into compact chambers: keep a thick wall between rooms so the
+    // maze layer has real mass to carve through instead of one open arena
     for (const leaf of leaves) {
-      if (leaf.w < 5 || leaf.h < 5) continue;
-      const ix = rng.int(0, Math.min(2, leaf.w - 5));
-      const iz = rng.int(0, Math.min(1, leaf.h - 5));
+      if (leaf.w < 6 || leaf.h < 6) continue;
+      const rw = Math.max(4, Math.floor(leaf.w * rng.float(0.42, 0.58)));
+      const rh = Math.max(4, Math.floor(leaf.h * rng.float(0.42, 0.58)));
+      if (rw > leaf.w - 2 || rh > leaf.h - 2) continue;
       const room = {
-        x: leaf.x + ix, y: leaf.y + iz,
-        w: Math.max(4, leaf.w - ix - rng.int(0, 1)),
-        h: Math.max(4, leaf.h - iz - rng.int(0, 1))
+        x: leaf.x + rng.int(1, Math.max(1, leaf.w - rw - 1)),
+        y: leaf.y + rng.int(1, Math.max(1, leaf.h - rh - 1)),
+        w: rw, h: rh
       };
       this.rooms.push(room);
       for (let z = room.y; z < room.y + room.h; z++) {
@@ -692,9 +726,21 @@ export class Level {
       }
     }
     if (this.rooms.length < 3) {
-      // fallback: one big room
-      this.rooms = [{ x: 2, y: 2, w: cols - 4, h: rows - 4 }];
-      for (let z = 2; z < rows - 2; z++) for (let x = 2; x < cols - 2; x++) this.grid[this.idx(x, z)] = FLOOR;
+      // tiny fallback: three chambers instead of opening the entire floor
+      const fw = Math.max(5, Math.min(8, Math.floor(cols * 0.26)));
+      const fh = Math.max(4, Math.min(6, Math.floor(rows * 0.24)));
+      this.rooms = [
+        { x: 3, y: 3, w: fw, h: fh },
+        { x: Math.max(3, cols - fw - 4), y: 3, w: fw, h: fh },
+        { x: Math.max(3, Math.floor((cols - fw) / 2)), y: Math.max(3, rows - fh - 4), w: fw, h: fh }
+      ];
+      for (const room of this.rooms) {
+        for (let z = room.y; z < room.y + room.h; z++) {
+          for (let x = room.x; x < room.x + room.w; x++) {
+            if (x > 0 && z > 0 && x < cols - 1 && z < rows - 1) this.grid[this.idx(x, z)] = FLOOR;
+          }
+        }
+      }
     }
 
     // connect rooms (randomised chain + extra loops)
@@ -711,6 +757,11 @@ export class Level {
       this._carveCorridor(rng, this._center(rng.pick(order)), this._center(rng.pick(order)));
     }
 
+    // labyrinth layer: a braided perfect maze threaded through the solid mass,
+    // then stitched back into the room graph where it does not already touch.
+    const maze = this._carveMaze(rng);
+    this._stitchMazeToRooms(rng, maze);
+
     // sprinkle destructible cover in rooms
     for (const room of this.rooms) {
       const cx = room.x + room.w / 2, cz = room.y + room.h / 2;
@@ -720,11 +771,11 @@ export class Level {
           if (this.grid[this.idx(x, z)] !== FLOOR) continue;
           const dx = Math.abs(x - cx), dz = Math.abs(z - cz);
           if (dx < 1.6 && dz < 1.6) continue; // keep room centers open
-          if (rng.chance(0.19)) this.grid[this.idx(x, z)] = BLOCK;
+          if (rng.chance(0.17)) this.grid[this.idx(x, z)] = BLOCK;
         }
       }
       // block clusters
-      const clusters = rng.int(0, 2);
+      const clusters = rng.int(0, room.w * room.h > 48 ? 2 : 1);
       for (let c = 0; c < clusters; c++) {
         let bx = rng.int(room.x + 1, room.x + room.w - 2);
         let bz = rng.int(room.y + 1, room.y + room.h - 2);
@@ -757,6 +808,98 @@ export class Level {
         }
       }
     }
+  }
+
+  // Braided perfect maze on a 3-cell lattice: 1-wide winding passages separated
+  // by thick destructible walls. A handful of extra links keep it from becoming
+  // a pure dead-end labyrinth.
+  _carveMaze(rng) {
+    const { cols, rows } = this;
+    // Big floors use a wider lattice: thicker walls between passages read as a
+    // proper labyrinth and keep the open-floor ratio in check.
+    const step = cols >= 40 || rows >= 30 ? 4 : 3;
+    const xs = [];
+    const zs = [];
+    for (let x = 2; x <= cols - 3; x += step) xs.push(x);
+    for (let z = 2; z <= rows - 3; z += step) zs.push(z);
+    const nx = xs.length, nz = zs.length;
+    if (nx < 3 || nz < 3) return { nodes: [], cells: new Set() };
+
+    const cells = new Set();
+    const carve = (x, z) => {
+      if (x <= 0 || z <= 0 || x >= cols - 1 || z >= rows - 1) return;
+      const i = this.idx(x, z);
+      this.grid[i] = FLOOR;
+      cells.add(i);
+    };
+    const connect = (i1, j1, i2, j2) => {
+      const ax = xs[i1], bx = xs[i2], az = zs[j1], bz = zs[j2];
+      if (ax === bx) {
+        for (let z = Math.min(az, bz); z <= Math.max(az, bz); z++) carve(ax, z);
+      } else {
+        for (let x = Math.min(ax, bx); x <= Math.max(ax, bx); x++) carve(x, az);
+      }
+    };
+
+    const visited = new Uint8Array(nx * nz);
+    const stack = [];
+    const start = rng.int(0, nx * nz - 1);
+    visited[start] = 1;
+    stack.push(start);
+    const nodes = [{ x: xs[start % nx], z: zs[(start / nx) | 0] }];
+    while (stack.length) {
+      const cur = stack[stack.length - 1];
+      const ci = cur % nx, cj = (cur / nx) | 0;
+      const cand = [];
+      if (ci > 0 && !visited[cur - 1]) cand.push(cur - 1);
+      if (ci < nx - 1 && !visited[cur + 1]) cand.push(cur + 1);
+      if (cj > 0 && !visited[cur - nx]) cand.push(cur - nx);
+      if (cj < nz - 1 && !visited[cur + nx]) cand.push(cur + nx);
+      if (!cand.length) { stack.pop(); continue; }
+      const next = rng.pick(cand);
+      visited[next] = 1;
+      const ni = next % nx, nj = (next / nx) | 0;
+      connect(ci, cj, ni, nj);
+      stack.push(next);
+      nodes.push({ x: xs[ni], z: zs[nj] });
+    }
+
+    // extra links => loops / multiple routes
+    const extra = Math.round(nx * nz * 0.13);
+    for (let k = 0; k < extra; k++) {
+      const i = rng.int(0, nx - 1), j = rng.int(0, nz - 1);
+      if (i < nx - 1 && (j === nz - 1 || rng.chance(0.5))) connect(i, j, i + 1, j);
+      else if (j < nz - 1) connect(i, j, i, j + 1);
+    }
+    return { nodes, cells };
+  }
+
+  _stitchMazeToRooms(rng, maze) {
+    if (!maze || !maze.nodes.length || !this.rooms.length) return;
+    let linked = false;
+    for (const room of this.rooms) {
+      if (linked) break;
+      for (let z = room.y; z < room.y + room.h && !linked; z++) {
+        for (let x = room.x; x < room.x + room.w; x++) {
+          if (maze.cells.has(this.idx(x, z))) { linked = true; break; }
+          for (const [dx, dz] of DIRS) {
+            if (maze.cells.has(this.idx(x + dx, z + dz))) { linked = true; break; }
+          }
+        }
+      }
+    }
+    if (linked) return;
+    // fallback: join the closest room to the closest lattice node
+    let best = null;
+    let bd = Infinity;
+    for (const room of this.rooms) {
+      const c = this._center(room);
+      for (const n of maze.nodes) {
+        const d = Math.abs(n.x - c.x) + Math.abs(n.z - c.z);
+        if (d < bd) { bd = d; best = { c, n }; }
+      }
+    }
+    if (best) this._carveCorridor(rng, best.c, best.n);
   }
 
   _center(room) {
@@ -812,7 +955,7 @@ export class Level {
       }
     }
     rng.shuffle(walk);
-    const target = Math.min(18, Math.floor(walk.length * 0.05) + 4);
+    const target = Math.min(30, Math.floor(walk.length * 0.045) + 5);
     let placed = 0;
     for (const c of walk) {
       if (placed >= target) break;
@@ -835,13 +978,14 @@ export class Level {
     const theme = this.theme;
     const gradient = tex.toon;
 
-    // wide underlay so the arena never floats in a void
-    const baseTex = tex.floorMap.clone();
-    baseTex.repeat.set((cols + 22) / 2, (rows + 22) / 2);
+    // dark underlay: rough ground, deliberately ungridded so it never reads as playable floor.
+    // The margin is generous because the top-down camera can pan out to the level rim.
+    const baseTex = tex.abyssMap.clone();
+    baseTex.repeat.set((cols + 96) / 9, (rows + 96) / 9);
     baseTex.needsUpdate = true;
-    const baseGeo = new THREE.PlaneGeometry((cols + 22) * CELL, (rows + 22) * CELL);
+    const baseGeo = new THREE.PlaneGeometry((cols + 96) * CELL, (rows + 96) * CELL);
     const baseMat = new THREE.MeshToonMaterial({
-      gradientMap: gradient, map: baseTex, color: 0x2a322b
+      gradientMap: gradient, map: baseTex, color: new THREE.Color(theme.wallTint).multiplyScalar(0.48)
     });
     this.disposables.push(baseGeo, baseMat, baseTex);
     const base = new THREE.Mesh(baseGeo, baseMat);
@@ -914,7 +1058,7 @@ export class Level {
             kind = rng.chance(0.8) ? 'cube' : (rng.chance(0.5) ? 'broken' : 'column');
           } else {
             const r = rng.next();
-            kind = r < 0.44 ? 'cube' : r < 0.6 ? 'broken' : r < 0.74 ? 'column' : 'prop';
+            kind = r < 0.36 ? 'cube' : r < 0.54 ? 'broken' : r < 0.74 ? 'column' : 'prop';
           }
           this.wallKinds.set(i, kind);
           wallGroups[kind].push({ x, z });
@@ -1042,7 +1186,7 @@ export class Level {
     const outerCells = ringCells.filter(() => !rng.chance(0.22));
     const outerMat = new THREE.MeshToonMaterial({
       gradientMap: tex.toon, map: tex.wallMap, bumpMap: tex.wallBump, bumpScale: 0.04,
-      color: new THREE.Color(theme.wallTint).multiplyScalar(0.48)
+      color: new THREE.Color(theme.wallTint).multiplyScalar(0.42)
     });
     this.disposables.push(outerMat);
     const outerMesh = new THREE.InstancedMesh(wallGeo, outerMat, Math.max(1, outerCells.length));
@@ -1106,16 +1250,11 @@ export class Level {
       const lavaGeo = new THREE.PlaneGeometry(CELL * 0.99, CELL * 0.99);
       this.disposables.push(lavaMat, lavaGeo);
       this.lavaMat = lavaMat;
-      const lavaGroup = new THREE.Group();
-      for (const idx of this.hazards) {
-        const x = idx % cols, z = (idx / cols) | 0;
-        const mesh = new THREE.Mesh(lavaGeo, lavaMat);
-        mesh.rotation.x = -Math.PI / 2;
-        mesh.position.copy(this.cellToWorld(x, z, 0.012));
-        lavaGroup.add(mesh);
-      }
-      this.group.add(lavaGroup);
-      this.lavaGroup = lavaGroup;
+      // one instanced draw call for every lava tile, even on the largest floors
+      const lavaCells = [...this.hazards].map((idx) => ({ x: idx % cols, z: (idx / cols) | 0 }));
+      this.lavaMesh = makeInstanced(lavaGeo, lavaMat, lavaCells, {
+        y: 0.012, rotX: -Math.PI / 2, cast: false, receive: false, color: 1
+      });
       // one flickering light for the largest cluster area (perf friendly)
       const lavaLight = new THREE.PointLight(0xff6a20, 8, 14, 2);
       let first = null;
@@ -1139,7 +1278,7 @@ export class Level {
     neck.translate(0, 2.25, 0);
     const cap = new THREE.CylinderGeometry(1.0, 0.86, 0.2, 8);
     cap.translate(0, 2.46, 0);
-    return mergeGeometries([base, shaft, neck, cap], false);
+    return mergeParts([base, shaft, neck, cap]);
   }
 
   _buildBarrelGeo() {
@@ -1156,7 +1295,7 @@ export class Level {
     const fuse = new THREE.CylinderGeometry(0.032, 0.045, 0.2, 5);
     fuse.rotateZ(-0.4);
     fuse.translate(0.19, 1.66, 0.02);
-    return mergeGeometries([body, band1, band2, top, fuse], false);
+    return mergeParts([body, band1, band2, top, fuse]);
   }
 
   _buildPropGeo(key) {
@@ -1221,7 +1360,7 @@ export class Level {
       shard2.translate(0.5, 0.5, -0.3);
       parts.push(base, spire, shard1, shard2);
     }
-    return mergeGeometries(parts, false);
+    return mergeParts(parts);
   }
 
   _decorMat(color, emissive, intensity = 0.6, metalness = 0.1, roughness = 0.6) {
@@ -1535,18 +1674,30 @@ export class Level {
 
   dispose() {
     this.scene.remove(this.group);
+    const seenGeo = new Set();
+    const seenMat = new Set();
     this.group.traverse((o) => {
-      if (o.isMesh || o.isSprite) {
-        if (o.geometry && !this.disposables.includes(o.geometry)) o.geometry.dispose();
-        if (o.material) {
-          const mats = Array.isArray(o.material) ? o.material : [o.material];
-          for (const mat of mats) {
-            if (!this.disposables.includes(mat)) mat.dispose();
+      // Sprites in three.js all share one module-level BufferGeometry; disposing it
+      // would corrupt every other sprite in the game.
+      if (o.isMesh) {
+        if (o.geometry && !seenGeo.has(o.geometry) && !this.disposables.includes(o.geometry)) {
+          seenGeo.add(o.geometry);
+          o.geometry.dispose();
+        }
+      }
+      if (o.material) {
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const mat of mats) {
+          if (mat && !seenMat.has(mat) && !this.disposables.includes(mat)) {
+            seenMat.add(mat);
+            mat.dispose();
           }
         }
       }
     });
-    for (const d of this.disposables) d.dispose();
+    for (const d of this.disposables) {
+      try { if (d && d.dispose) d.dispose(); } catch (err) { /* already released */ }
+    }
     this.disposables.length = 0;
     this.blockRefs.clear();
     this.animated.length = 0;
